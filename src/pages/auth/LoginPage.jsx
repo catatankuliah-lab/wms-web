@@ -1,6 +1,9 @@
 import { useState, useContext } from "react";
 import { useNavigate } from "react-router-dom";
-import { AuthContext } from "../../context/AuthContext";
+import {
+  AuthContext,
+  getWrmsDashboardPath
+} from "../../context/AuthContext";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { Card } from "../../components/ui/card";
@@ -21,56 +24,67 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const response = await api.post("/auth/login", { email, password });
-      const resData = response.data;
-      console.log("Login Response Data:", resData);
+      const response = await api.post("/auth/login", {
+        identifier: email,
+        email,
+        password
+      });
 
-      // 1. Ambil token, user data, DAN id dari resData.data[cite: 13]
-      const token = resData.token;
-      const user = resData.data;
-      const { id, role, first_name, last_name } = user; // <-- ID berhasil diambil di sini!
+      const resData = response.data || {};
+      const payload = resData.data || {};
+      const token = payload.token || resData.token || "";
+      const userData = payload.user || {};
 
-      // Gabungkan first_name dan last_name menjadi nama lengkap[cite: 13]
-      const fullName = `${first_name || ""} ${last_name || ""}`.trim();
-
-      // 2. Bersihkan spasi pada role[cite: 13]
-      const cleanRole = role ? String(role).trim() : "";
-
-      // 3. Simpan ke LocalStorage[cite: 13]
-      localStorage.setItem("jwt_token", token);
-      localStorage.setItem("user_role", cleanRole);
-      localStorage.setItem("user_name", fullName);
-      localStorage.setItem("user_id", id); // <-- Simpan ID ke LocalStorage
-
-      // 4. Update Context Global (Sertakan id di sini!)[cite: 13]
-      setUser({ id, role: cleanRole, token, nama: fullName });
-
-      // 5. Navigasi berdasarkan role baru[cite: 13]
-      switch (cleanRole) {
-        case "Super Admin":
-          navigate("/super-admin/dashboard", { replace: true });
-          break;
-        case "HR":
-          navigate("/hr/dashboard", { replace: true });
-          break;
-        case "Finance":
-          navigate("/finance/dashboard", { replace: true });
-          break;
-        case "Project Manager":
-        case "A Project Manager":
-          navigate("/manager/dashboard", { replace: true });
-          break;
-        case "Employee":
-          navigate("/employee/dashboard", { replace: true });
-          break;
-        default:
-          navigate("/dashboard", { replace: true });
+      if (!token) {
+        throw new Error("Token autentikasi tidak ditemukan pada respons server.");
       }
+
+      const id = userData.id || "";
+      const name = userData.name || userData.username || userData.email || "";
+      const username = userData.username || "";
+      const userEmail = userData.email || email;
+      const role = String(userData.role || "").trim().toUpperCase();
+      const assignedComplexId = userData.assigned_complex_id || "";
+      const assignedUnitId = userData.assigned_unit_id || "";
+
+      localStorage.setItem("jwt_token", token);
+      localStorage.setItem("user_role", role);
+      localStorage.setItem("user_name", name);
+      localStorage.setItem("user_username", username);
+      localStorage.setItem("user_email", userEmail);
+      if (id) localStorage.setItem("user_id", id);
+      if (assignedComplexId) {
+        localStorage.setItem("assigned_complex_id", assignedComplexId);
+      } else {
+        localStorage.removeItem("assigned_complex_id");
+      }
+      if (assignedUnitId) {
+        localStorage.setItem("assigned_unit_id", assignedUnitId);
+      } else {
+        localStorage.removeItem("assigned_unit_id");
+      }
+
+      setUser({
+        id,
+        name,
+        nama: name,
+        username,
+        email: userEmail,
+        role,
+        token,
+        assigned_complex_id: assignedComplexId || null,
+        assigned_unit_id: assignedUnitId || null
+      });
+
+      const targetPath = getWrmsDashboardPath(role);
+      navigate(targetPath !== "/login" ? targetPath : "/super-admin/dashboard", {
+        replace: true
+      });
     } catch (err) {
       setError(
         err.response?.data?.message ||
           err.message ||
-          "Gagal terhubung ke server.",
+          "Gagal terhubung ke server."
       );
       console.error("Error login:", err);
     } finally {
@@ -99,16 +113,16 @@ export default function LoginPage() {
           )}
 
           <form onSubmit={handleLogin} className="space-y-4">
-          <div className="text-l font-bold text-center mb-7">
-            Welcome to WMS PT Petro Pacific
-          </div>
+            <div className="text-l font-bold text-center mb-7">
+              Welcome to WMS PT Petro Pacific
+            </div>
             <div>
               <div className="mb-2 block">
                 <label
                   htmlFor="username1"
                   className="font-medium text-sm text-gray-700 dark:text-gray-300"
                 >
-                  Email
+                  Email / Username
                 </label>
               </div>
               <Input
@@ -116,7 +130,7 @@ export default function LoginPage() {
                 type="text"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Masukkan email Anda"
+                placeholder="Masukkan email atau username Anda"
                 required
               />
             </div>

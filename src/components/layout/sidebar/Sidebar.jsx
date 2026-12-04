@@ -5,22 +5,32 @@ import { AuthContext } from "../../../context/AuthContext";
 import SidebarContent from "./Sidebaritems";
 import { Icon } from "@iconify/react";
 
+const ROLE_BASE_PATHS = {
+  SUPERADMIN: "/super-admin",
+  COMPLEX_HEAD: "/complex-head",
+  UNIT_HEAD: "/unit-head",
+  QC_OFFICER: "/qc",
+  WEIGH_CLERK: "/weigh-clerk",
+  SECURITY: "/security",
+};
+
 const SidebarLayout = ({ onClose }) => {
   const location = useLocation();
   const pathname = location.pathname;
   const { user } = useContext(AuthContext);
 
-  // Hanya simpan role yang aktif: Super Admin dan MGR_PROJECT (Manager)
-  const basePath =
-    { "Super Admin": "/super-admin", "Project Manager": "/manager", "A Project Manager": "/manager", "HR": "/hr", "Finance": "/finance", "Employee" : "/employee"  }[user?.role] || "";
-  // Filter menu berdasarkan role
+  const currentRole = String(user?.role || "").trim().toUpperCase();
+  const basePath = ROLE_BASE_PATHS[currentRole] || "";
+
   const filteredSidebarContent = SidebarContent.filter((section) =>
-    section.roles?.includes(user?.role)
+    section.roles?.map((r) => r.toUpperCase()).includes(currentRole)
   )
     .map((section) => ({
       ...section,
       children: section.children?.filter((item) =>
-        item.roles ? item.roles.includes(user?.role) : true
+        item.roles
+          ? item.roles.map((r) => r.toUpperCase()).includes(currentRole)
+          : true
       ),
     }))
     .filter((section) => section.children?.length > 0);
@@ -42,25 +52,30 @@ const SidebarLayout = ({ onClose }) => {
                   {section.heading}
                 </p>
               )}
-              {section.children.map((item) => (
-                <Link
-                  key={item.id}
-                  to={`${basePath}${item.url}`}
-                  onClick={onClose}
-                  className={`flex items-center gap-3 px-4 py-3 rounded-lg text-sm transition-colors ${
-                    pathname.startsWith(`${basePath}${item.url}`)
-                      ? "bg-primary/10 text-primary font-medium"
-                      : "text-slate-600 dark:text-slate-400 hover:bg-primary/5 hover:text-primary"
-                  }`}
-                >
-                  <Icon
-                    icon={item.icon || "ri:checkbox-blank-circle-line"}
-                    width="20"
-                    height="20"
-                  />
-                  {item.name}
-                </Link>
-              ))}
+              {section.children.map((item) => {
+                const fullUrl = `${basePath}${item.url}`;
+                const isActive = pathname === fullUrl || pathname.startsWith(`${fullUrl}/`);
+
+                return (
+                  <Link
+                    key={item.id}
+                    to={fullUrl}
+                    onClick={onClose}
+                    className={`flex items-center gap-3 px-4 py-3 rounded-lg text-sm transition-colors ${
+                      isActive
+                        ? "bg-primary/10 text-primary font-medium"
+                        : "text-slate-600 dark:text-slate-400 hover:bg-primary/5 hover:text-primary"
+                    }`}
+                  >
+                    <Icon
+                      icon={item.icon || "ri:checkbox-blank-circle-line"}
+                      width="20"
+                      height="20"
+                    />
+                    {item.name}
+                  </Link>
+                );
+              })}
             </div>
           ))}
         </div>
@@ -68,4 +83,5 @@ const SidebarLayout = ({ onClose }) => {
     </div>
   );
 };
+
 export default SidebarLayout;

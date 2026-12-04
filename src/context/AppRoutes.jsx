@@ -2,150 +2,107 @@ import {
   BrowserRouter as Router,
   Routes,
   Route,
-  Navigate,
+  Navigate
 } from "react-router-dom";
 import { useContext } from "react";
-import { AuthContext } from "../context/AuthContext";
+import {
+  AuthContext,
+  getWrmsDashboardPath
+} from "./AuthContext";
 import LoginPage from "../pages/auth/LoginPage";
 
-// --- IMPORT HALAMAN DASHBOARD ASLI DARI FOLDER PAGES ---
+// --- SUPER ADMIN DASHBOARD ---
 import SuperAdminDashboard from "../pages/superadmin/dashboard/Dashboard";
-import CompanyIndexPage from "../pages/superadmin/company/indexPage";
-import CompanyAddPage from "../pages/superadmin/company/addPage";
-import CompanyDetailPage from "../pages/superadmin/company/detailPage";
-import BranchIndexPage from "../pages/superadmin/branches/indexPage";
-import BranchAddPage from "../pages/superadmin/branches/addPage";
-import BranchDetailPage from "../pages/superadmin/branches/detailPage";
-import DepartmentIndexPage from "../pages/superadmin/departments/indexPage";
-import DepartmentAddPage from "../pages/superadmin/departments/addPage";
-import DepartmentDetailPage from "../pages/superadmin/departments/detailPage";
-import JobPositionIndexPage from "../pages/superadmin/jobpostions/indexPage";
-import JobPositionAddPage from "../pages/superadmin/jobpostions/addPage";
-import JobPositionDetailPage from "../pages/superadmin/jobpostions/detailPage";
-import ProjectIndexPage from "../pages/superadmin/projects/indexPage";
-import ProjectAddPage from "../pages/superadmin/projects/addPage";
-import ProjectDetailPage from "../pages/superadmin/projects/detailPage";
-import EmployeeIndexPage from "../pages/superadmin/employees/indexPage";
-import EmployeeAddPage from "../pages/superadmin/employees/addPage";
-import EmployeeDetailPage from "../pages/superadmin/employees/detailPage";
-import ShiftIndexPage from "../pages/superadmin/shifts/indexPage";
-import ShiftAddPage from "../pages/superadmin/shifts/addPage";
-import ShiftDetailPage from "../pages/superadmin/shifts/detailPage";
-import EmployeeShiftIndexPage from "../pages/superadmin/employeeshifts/indexPage";
-import EmployeeShiftAddPage from "../pages/superadmin/employeeshifts/addPage";
-import EmployeeShiftDetailPage from "../pages/superadmin/employeeshifts/detailPage";
-import AttendancesIndexPage from "../pages/superadmin/attendances/indexPage";
-import OvertimesIndexPage from "../pages/superadmin/overtimes/indexPage";
-import OvertimesAddPage from "../pages/superadmin/overtimes/addPage";
-import OvertimesDetailPage from "../pages/superadmin/overtimes/detailPage";
-import SalaryComponentsIndexPage from "../pages/superadmin/salarycomponents/indexPage";
-import SalaryComponentsAddPage from "../pages/superadmin/salarycomponents/addPage";
-import SalaryComponentsDetailPage from "../pages/superadmin/salarycomponents/detailPage";
-import EmployeeSalaryIndexPage from "../pages/superadmin/employeesalaries/indexPage";
-import EmployeeSalaryDetailPage from "../pages/superadmin/employeesalaries/detailPage";
-import PayrollPeriodsIndexPage from "../pages/superadmin/payrollperiods/indexPage";
-import PayrollPeriodsAddPage from "../pages/superadmin/payrollperiods/addPage";
-import PayrollPeriodsDetailPage from "../pages/superadmin/payrollperiods/detailPage";
-import PayrollPayslipDetailPage from "../pages/superadmin/payrollperiods/subDetailPage";
 
-import HRDashboard from "../pages/hrd/dashboard/Dashboard";
-import HRCompanyIndexPage from "../pages/hrd/company/indexPage";
-import HRCompanyAddPage from "../pages/hrd/company/addPage";
-import HRCompanyDetailPage from "../pages/hrd/company/detailPage";
-import HRBranchIndexPage from "../pages/hrd/branches/indexPage";
-import HRBranchAddPage from "../pages/hrd/branches/addPage";
-import HRBranchDetailPage from "../pages/hrd/branches/detailPage";
-import HRDepartmentIndexPage from "../pages/hrd/departments/indexPage";
-import HRDepartmentAddPage from "../pages/hrd/departments/addPage";
-import HRDepartmentDetailPage from "../pages/hrd/departments/detailPage";
-import HRJobPositionIndexPage from "../pages/hrd/jobpostions/indexPage";
-import HRJobPositionAddPage from "../pages/hrd/jobpostions/addPage";
-import HRJobPositionDetailPage from "../pages/hrd/jobpostions/detailPage";
-import HRProjectIndexPage from "../pages/hrd/projects/indexPage";
-import HRProjectAddPage from "../pages/hrd/projects/addPage";
-import HRProjectDetailPage from "../pages/hrd/projects/detailPage";
-import HREmployeeIndexPage from "../pages/hrd/employees/indexPage";
-import HREmployeeAddPage from "../pages/hrd/employees/addPage";
-import HREmployeeDetailPage from "../pages/hrd/employees/detailPage";
-import HRShiftIndexPage from "../pages/hrd/shifts/indexPage";
-import HRShiftAddPage from "../pages/hrd/shifts/addPage";
-import HRShiftDetailPage from "../pages/hrd/shifts/detailPage";
-import HREmployeeShiftIndexPage from "../pages/hrd/employeeshifts/indexPage";
-import HREmployeeShiftAddPage from "../pages/hrd/employeeshifts/addPage";
-import HREmployeeShiftDetailPage from "../pages/hrd/employeeshifts/detailPage";
-import HRAttendancesIndexPage from "../pages/hrd/attendances/indexPage";
-import HROvertimesIndexPage from "../pages/hrd/overtimes/indexPage";
-import HROvertimesAddPage from "../pages/hrd/overtimes/addPage";
-import HROvertimesDetailPage from "../pages/hrd/overtimes/detailPage";
-import HRSalaryComponentsIndexPage from "../pages/hrd/salarycomponents/indexPage";
-import HRSalaryComponentsAddPage from "../pages/hrd/salarycomponents/addPage";
-import HRSalaryComponentsDetailPage from "../pages/hrd/salarycomponents/detailPage";
-import HREmployeeSalaryIndexPage from "../pages/hrd/employeesalaries/indexPage";
-import HREmployeeSalaryDetailPage from "../pages/hrd/employeesalaries/detailPage";
-import HRPayrollPeriodsIndexPage from "../pages/hrd/payrollperiods/indexPage";
-import HRPayrollPeriodsAddPage from "../pages/hrd/payrollperiods/addPage";
-import HRPayrollPeriodsDetailPage from "../pages/hrd/payrollperiods/detailPage";
-import HRPayrollPayslipDetailPage from "../pages/hrd/payrollperiods/subDetailPage";
+// --- MASTER DATA & INFRASTRUKTUR GUDANG ---
+import RegionIndexPage from "../pages/wrms/regions/indexPage";
+import BulogBranchIndexPage from "../pages/wrms/bulog-branches/indexPage";
+import WarehouseUnitTypeIndexPage from "../pages/wrms/warehouse-unit-types/indexPage";
+import CommodityIndexPage from "../pages/wrms/commodities/indexPage";
+import PackagingTypeIndexPage from "../pages/wrms/packaging-types/indexPage";
+import CounterpartyIndexPage from "../pages/wrms/counterparties/indexPage";
+import WarehouseComplexIndexPage from "../pages/wrms/warehouse-complexes/indexPage";
+import WarehouseUnitIndexPage from "../pages/wrms/warehouse-units/indexPage";
+import WarehouseZoneIndexPage from "../pages/wrms/warehouse-zones/indexPage";
+import StapelIndexPage from "../pages/wrms/stapels/indexPage";
+import CctvCameraIndexPage from "../pages/wrms/cctv-cameras/indexPage";
+import UserIndexPage from "../pages/wrms/users/indexPage";
+import ActivityLogIndexPage from "../pages/wrms/activity-logs/indexPage";
 
-import ManagerDashboard from "../pages/manager/dashboard/Dashboard";
-import ManagerEmployeeShiftIndexPage from "../pages/manager/employeeshifts/indexPage";
-import ManagerEmployeeShiftAddPage from "../pages/manager/employeeshifts/addPage";
-import ManagerEmployeeShiftDetailPage from "../pages/manager/employeeshifts/detailPage";
-import ManagerAttendancesIndexPage from "../pages/manager/attendances/indexPage";
+// --- STOCK BATCHES, INBOUND & OUTBOUND ---
+import StockBatchIndexPage from "../pages/wrms/stock-batches/indexPage";
+import StockBatchDetailPage from "../pages/wrms/stock-batches/detailPage";
 
-import EmployeeDashboard from "../pages/employee/dashboard/Dashboard";
+import InboundOrderIndexPage from "../pages/wrms/inbound-orders/indexPage";
+import InboundOrderAddPage from "../pages/wrms/inbound-orders/addPage";
+import InboundOrderDetailPage from "../pages/wrms/inbound-orders/detailPage";
 
-// Sementara untuk dashboard role lain masih bisa pakai dummy dulu atau di-import nanti
+import OutboundOrderIndexPage from "../pages/wrms/outbound-orders/indexPage";
+import OutboundOrderAddPage from "../pages/wrms/outbound-orders/addPage";
+import OutboundOrderDetailPage from "../pages/wrms/outbound-orders/detailPage";
+
+// --- STOCK MUTATIONS, STOCK OPNAMES & BAST DOCUMENTS ---
+import StockMutationIndexPage from "../pages/wrms/stock-mutations/indexPage";
+import StockMutationAddPage from "../pages/wrms/stock-mutations/addPage";
+import StockMutationDetailPage from "../pages/wrms/stock-mutations/detailPage";
+
+import StockOpnameIndexPage from "../pages/wrms/stock-opnames/indexPage";
+import StockOpnameAddPage from "../pages/wrms/stock-opnames/addPage";
+import StockOpnameDetailPage from "../pages/wrms/stock-opnames/detailPage";
+
+import BastDocumentIndexPage from "../pages/wrms/bast-documents/indexPage";
+import BastDocumentAddPage from "../pages/wrms/bast-documents/addPage";
+import BastDocumentDetailPage from "../pages/wrms/bast-documents/detailPage";
+
+const ALL_ROLES = [
+  "SUPERADMIN",
+  "COMPLEX_HEAD",
+  "UNIT_HEAD",
+  "QC_OFFICER",
+  "WEIGH_CLERK",
+  "SECURITY"
+];
+
+const OPS_TX_ROLES = [
+  "SUPERADMIN",
+  "COMPLEX_HEAD",
+  "UNIT_HEAD",
+  "QC_OFFICER",
+  "WEIGH_CLERK"
+];
+
+const HEAD_ROLES = ["SUPERADMIN", "COMPLEX_HEAD", "UNIT_HEAD"];
+
 const UnauthorizedPage = () => (
   <div className="h-screen flex justify-center items-center">
     <h2 className="text-xl font-bold text-red-600">403 - Akses Ditolak</h2>
   </div>
 );
 
-// Helper path dashboard berdasarkan role HRMS baru
-const getDashboardPath = (role) => {
-  switch (role) {
-    case "Super Admin":
-      return "/super-admin/dashboard";
-    case "HR":
-      return "/hr/dashboard";
-    case "Finance":
-      return "/finance/dashboard";
-    case "Project Manager":
-      return "/manager/dashboard";
-    case "Employee":
-      return "/employee/dashboard";
-    default:
-      return "/login";
-  }
-};
-
-// 🎯 PublicRoute: redirect ke dashboard jika sudah login
 const PublicRoute = ({ children }) => {
   const { user } = useContext(AuthContext);
   const token = localStorage.getItem("jwt_token");
 
-  return user && token ? (
-    <Navigate to={getDashboardPath(user.role)} replace />
-  ) : (
-    children
-  );
+  if (user && token) {
+    return <Navigate to={getWrmsDashboardPath(user.role)} replace />;
+  }
+  return children;
 };
 
-// 🎯 PrivateRoute: proteksi halaman berdasarkan role HRMS
 const PrivateRoute = ({ children, allowedRoles }) => {
   const { user, loading } = useContext(AuthContext);
   const token = localStorage.getItem("jwt_token");
 
   if (loading) return <div className="p-6">Loading...</div>;
-
-  // Jika token kosong, lempar ke login
   if (!token) return <Navigate to="/login" replace />;
-
   if (!user) return <div className="p-6">Loading...</div>;
 
-  // Cek kecocokan role
-  if (allowedRoles && !allowedRoles.includes(user.role)) {
+  const currentRole = String(user.role || "").trim().toUpperCase();
+  const normalizedAllowed = Array.isArray(allowedRoles)
+    ? allowedRoles.map((r) => String(r).trim().toUpperCase())
+    : null;
+
+  if (normalizedAllowed && !normalizedAllowed.includes(currentRole)) {
     return <UnauthorizedPage />;
   }
 
@@ -166,703 +123,310 @@ const AppRoutes = () => {
         />
         <Route path="/" element={<Navigate to="/login" replace />} />
 
-        {/* --- SUPER ADMIN ROUTES (Menggunakan file asli) --- */}
+        {/* --- DASHBOARD SUPER ADMIN --- */}
         <Route
           path="/super-admin/dashboard"
           element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
+            <PrivateRoute allowedRoles={["SUPERADMIN"]}>
               <SuperAdminDashboard />
             </PrivateRoute>
           }
         />
+
+        {/* --- MASTER DATA & INFRASTRUKTUR --- */}
         <Route
-          path="/super-admin/company"
+          path="/super-admin/regions"
           element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <CompanyIndexPage />
+            <PrivateRoute allowedRoles={HEAD_ROLES}>
+              <RegionIndexPage />
             </PrivateRoute>
           }
         />
         <Route
-          path="/super-admin/company/add"
+          path="/super-admin/bulog-branches"
           element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <CompanyAddPage />
+            <PrivateRoute allowedRoles={HEAD_ROLES}>
+              <BulogBranchIndexPage />
             </PrivateRoute>
           }
         />
         <Route
-          path="/super-admin/company/edit/:id"
+          path="/super-admin/warehouse-unit-types"
           element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <CompanyAddPage />
+            <PrivateRoute allowedRoles={HEAD_ROLES}>
+              <WarehouseUnitTypeIndexPage />
             </PrivateRoute>
           }
         />
         <Route
-          path="/super-admin/company/detail/:id"
+          path="/super-admin/commodities"
           element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <CompanyDetailPage />
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <CommodityIndexPage />
             </PrivateRoute>
           }
         />
         <Route
-          path="/super-admin/branch"
+          path="/super-admin/packaging-types"
           element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <BranchIndexPage />
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <PackagingTypeIndexPage />
             </PrivateRoute>
           }
         />
         <Route
-          path="/super-admin/branch/add"
+          path="/super-admin/counterparties"
           element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <BranchAddPage />
+            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+              <CounterpartyIndexPage />
             </PrivateRoute>
           }
         />
         <Route
-          path="/super-admin/branch/detail/:id"
+          path="/super-admin/warehouse-complexes"
           element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <BranchDetailPage />
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <WarehouseComplexIndexPage />
             </PrivateRoute>
           }
         />
         <Route
-          path="/super-admin/department"
+          path="/super-admin/warehouse-units"
           element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <DepartmentIndexPage />
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <WarehouseUnitIndexPage />
             </PrivateRoute>
           }
         />
         <Route
-          path="/super-admin/department/add"
+          path="/super-admin/warehouse-zones"
           element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <DepartmentAddPage />
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <WarehouseZoneIndexPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/stapels"
+          element={
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <StapelIndexPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/cctv-cameras"
+          element={
+            <PrivateRoute allowedRoles={["SUPERADMIN", "COMPLEX_HEAD", "UNIT_HEAD", "SECURITY"]}>
+              <CctvCameraIndexPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/users"
+          element={
+            <PrivateRoute allowedRoles={["SUPERADMIN", "COMPLEX_HEAD"]}>
+              <UserIndexPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/activity-logs"
+          element={
+            <PrivateRoute allowedRoles={["SUPERADMIN", "COMPLEX_HEAD", "UNIT_HEAD"]}>
+              <ActivityLogIndexPage />
             </PrivateRoute>
           }
         />
 
+        {/* --- STOCK BATCHES --- */}
         <Route
-          path="/super-admin/department/detail/:id"
+          path="/super-admin/stock-batches"
           element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <DepartmentDetailPage />
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <StockBatchIndexPage />
             </PrivateRoute>
           }
         />
         <Route
-          path="/super-admin/job-position"
+          path="/super-admin/stock-batches/detail/:id"
           element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <JobPositionIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/job-position/add"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <JobPositionAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/job-position/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <JobPositionDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/project"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <ProjectIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/project/add"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <ProjectAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/project/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <ProjectDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/employee"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <EmployeeIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/employee/add"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <EmployeeAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/employee/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <EmployeeDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/shift"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <ShiftIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/shift/add"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <ShiftAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/shift/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <ShiftDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/emp-shift"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <EmployeeShiftIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/emp-shift/add"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <EmployeeShiftAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/emp-shift/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <EmployeeShiftDetailPage />
-            </PrivateRoute>
-          }
-        /> 
-        <Route
-          path="/super-admin/attendances"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <AttendancesIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/attendances/add"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <AttendancesIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/overtimes"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <OvertimesIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/overtimes/add"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <OvertimesAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/overtimes/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <OvertimesDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/salary-components"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <SalaryComponentsIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/salary-components/add"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <SalaryComponentsAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/salary-components/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <SalaryComponentsDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/esalaries"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <EmployeeSalaryIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/esalaries/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <EmployeeSalaryDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/payroll-periods"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <PayrollPeriodsIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/payroll-periods/add"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <PayrollPeriodsAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/payroll-periods/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <PayrollPeriodsDetailPage />
-            </PrivateRoute>
-          }
-        />
-        {/* --- ROUTE SUB-DETAIL SLIP GAJI PER KARYAWAN --- */}
-        <Route
-          path="/super-admin/payroll-payslips/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["Super Admin"]}>
-              <PayrollPayslipDetailPage />
-            </PrivateRoute>
-          }
-        />
-        {/* --- HRD ROUTES (Menggunakan file asli) --- */}
-        <Route
-          path="/hr/dashboard"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRDashboard />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/company"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRCompanyIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/company/add"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRCompanyAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/company/edit/:id"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRCompanyAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/company/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRCompanyDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/branch"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRBranchIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/branch/add"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRBranchAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/branch/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRBranchDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/department"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRDepartmentIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/department/add"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRDepartmentAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/department/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRDepartmentDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/job-position"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRJobPositionIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/job-position/add"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRJobPositionAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/job-position/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRJobPositionDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/project"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRProjectIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/project/add"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRProjectAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/project/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRProjectDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/employee"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HREmployeeIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/employee/add"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HREmployeeAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/employee/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HREmployeeDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/shift"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRShiftIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/shift/add"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRShiftAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/shift/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRShiftDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/emp-shift"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HREmployeeShiftIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/emp-shift/add"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HREmployeeShiftAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/emp-shift/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HREmployeeShiftDetailPage />
-            </PrivateRoute>
-          }
-        /> 
-        <Route
-          path="/hr/attendances"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRAttendancesIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/attendances/add"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRAttendancesIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/overtimes"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HROvertimesIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/overtimes/add"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HROvertimesAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/overtimes/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HROvertimesDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/salary-components"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRSalaryComponentsIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/salary-components/add"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRSalaryComponentsAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/salary-components/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRSalaryComponentsDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/esalaries"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HREmployeeSalaryIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/esalaries/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HREmployeeSalaryDetailPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/payroll-periods"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRPayrollPeriodsIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/payroll-periods/add"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRPayrollPeriodsAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/hr/payroll-periods/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRPayrollPeriodsDetailPage />
-            </PrivateRoute>
-          }
-        />
-        {/* --- ROUTE SUB-DETAIL SLIP GAJI PER KARYAWAN --- */}
-        <Route
-          path="/hr/payroll-payslips/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["HR"]}>
-              <HRPayrollPayslipDetailPage />
-            </PrivateRoute>
-          }
-        />
-        {/* MANAGER ROUTES */}
-        <Route
-          path="/manager/dashboard"
-          element={
-            <PrivateRoute allowedRoles={["Project Manager"]}>
-              <ManagerDashboard />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/manager/emp-shift"
-          element={
-            <PrivateRoute allowedRoles={["Project Manager"]}>
-              <ManagerEmployeeShiftIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/manager/emp-shift/add"
-          element={
-            <PrivateRoute allowedRoles={["Project Manager"]}>
-              <ManagerEmployeeShiftAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/manager/emp-shift/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={["Project Manager"]}>
-              <ManagerEmployeeShiftDetailPage />
-            </PrivateRoute>
-          }
-        />
-         <Route
-          path="/manager/attendances"
-          element={
-            <PrivateRoute allowedRoles={["Project Manager"]}>
-              <ManagerAttendancesIndexPage />
-            </PrivateRoute>
-          }
-        />
-        {/* --- EMPLOYEE ROUTES --- */}
-        <Route
-          path="/employee/dashboard"
-          element={
-            <PrivateRoute allowedRoles={["Employee"]}>
-              <EmployeeDashboard />
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <StockBatchDetailPage />
             </PrivateRoute>
           }
         />
 
-        {/* Fallback jika route tidak ditemukan */}
+        {/* --- INBOUND ORDERS --- */}
+        <Route
+          path="/super-admin/inbound-orders"
+          element={
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <InboundOrderIndexPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/inbound-orders/add"
+          element={
+            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+              <InboundOrderAddPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/inbound-orders/edit/:id"
+          element={
+            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+              <InboundOrderAddPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/inbound-orders/detail/:id"
+          element={
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <InboundOrderDetailPage />
+            </PrivateRoute>
+          }
+        />
+
+        {/* --- OUTBOUND ORDERS --- */}
+        <Route
+          path="/super-admin/outbound-orders"
+          element={
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <OutboundOrderIndexPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/outbound-orders/add"
+          element={
+            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+              <OutboundOrderAddPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/outbound-orders/edit/:id"
+          element={
+            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+              <OutboundOrderAddPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/outbound-orders/detail/:id"
+          element={
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <OutboundOrderDetailPage />
+            </PrivateRoute>
+          }
+        />
+
+        {/* --- STOCK MUTATIONS --- */}
+        <Route
+          path="/super-admin/stock-mutations"
+          element={
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <StockMutationIndexPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/stock-mutations/add"
+          element={
+            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+              <StockMutationAddPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/stock-mutations/edit/:id"
+          element={
+            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+              <StockMutationAddPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/stock-mutations/detail/:id"
+          element={
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <StockMutationDetailPage />
+            </PrivateRoute>
+          }
+        />
+
+        {/* --- STOCK OPNAMES --- */}
+        <Route
+          path="/super-admin/stock-opnames"
+          element={
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <StockOpnameIndexPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/stock-opnames/add"
+          element={
+            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+              <StockOpnameAddPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/stock-opnames/edit/:id"
+          element={
+            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+              <StockOpnameAddPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/stock-opnames/detail/:id"
+          element={
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <StockOpnameDetailPage />
+            </PrivateRoute>
+          }
+        />
+
+        {/* --- BAST DOCUMENTS --- */}
+        <Route
+          path="/super-admin/bast-documents"
+          element={
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <BastDocumentIndexPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/bast-documents/add"
+          element={
+            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+              <BastDocumentAddPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/bast-documents/edit/:id"
+          element={
+            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+              <BastDocumentAddPage />
+            </PrivateRoute>
+          }
+        />
+        <Route
+          path="/super-admin/bast-documents/detail/:id"
+          element={
+            <PrivateRoute allowedRoles={ALL_ROLES}>
+              <BastDocumentDetailPage />
+            </PrivateRoute>
+          }
+        />
+
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
     </Router>

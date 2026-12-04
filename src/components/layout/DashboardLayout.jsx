@@ -10,7 +10,7 @@ export default function DashboardLayout({ children }) {
           <Sidebar />
         </div>
         <div className="body-wrapper flex flex-col flex-1 w-full xl:ml-[270px] min-h-screen transition-all duration-300">
-          {/* Top Header  */}
+          {/* Top Header */}
           <Header />
           {/* Body Content */}
           <div className="flex-1 bg-gray-50 dark:bg-background">

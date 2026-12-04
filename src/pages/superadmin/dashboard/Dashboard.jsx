@@ -1,822 +1,1487 @@
-import { useState, useEffect, useContext, useRef } from "react";
+import { useState, useContext, useMemo } from "react";
 import { Link } from "react-router-dom";
+import { Icon } from "@iconify/react";
 import DashboardLayout from "../../../components/layout/DashboardLayout";
 import { AuthContext } from "../../../context/AuthContext";
-import { Icon } from "@iconify/react";
-import Swal from "sweetalert2";
-import api from "../../../services/api";
+
+const formatKg = (val) => {
+  const num = Number(val || 0);
+  if (Number.isNaN(num)) return "0 kg";
+  return `${num.toLocaleString("id-ID", { maximumFractionDigits: 2 })} kg`;
+};
+
+const formatTon = (val) => {
+  const num = Number(val || 0) / 1000;
+  if (Number.isNaN(num)) return "0,00 Ton";
+  return `${num.toLocaleString("id-ID", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })} Ton`;
+};
+
+const formatDateTime = (val) => {
+  if (!val) return "-";
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return String(val);
+  return d.toLocaleString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+};
+
+const getTodayLocalDateStr = () => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+
+const isSameDay = (dateInput, targetYmd) => {
+  if (!dateInput) return false;
+  const d = new Date(dateInput);
+  if (Number.isNaN(d.getTime())) return String(dateInput).startsWith(targetYmd);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}` === targetYmd;
+};
+
+const getCapacityTheme = (percent) => {
+  if (percent >= 90) {
+    return {
+      label: "PENUH / KRITIS",
+      barClass: "bg-gradient-to-r from-red-500 to-rose-600",
+      badgeClass:
+        "bg-red-100 text-red-700 border-red-200 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800",
+      textClass: "text-red-600 dark:text-red-400",
+      dotClass: "bg-red-600"
+    };
+  }
+  if (percent >= 75) {
+    return {
+      label: "HAMPIR PENUH",
+      barClass: "bg-gradient-to-r from-amber-400 to-orange-500",
+      badgeClass:
+        "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800",
+      textClass: "text-amber-600 dark:text-amber-400",
+      dotClass: "bg-amber-500"
+    };
+  }
+  if (percent >= 40) {
+    return {
+      label: "NORMAL",
+      barClass: "bg-gradient-to-r from-emerald-500 to-teal-500",
+      badgeClass:
+        "bg-emerald-100 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800",
+      textClass: "text-emerald-600 dark:text-emerald-400",
+      dotClass: "bg-emerald-500"
+    };
+  }
+  return {
+    label: "LONGGAR",
+    barClass: "bg-gradient-to-r from-sky-500 to-blue-600",
+    badgeClass:
+      "bg-sky-100 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800",
+    textClass: "text-sky-600 dark:text-sky-400",
+    dotClass: "bg-sky-500"
+  };
+};
+
+const extractOrderKg = (order, type) => {
+  if (!order) return 0;
+  if (type === "INBOUND") {
+    return Number(order.total_net_weight_kg ?? 0);
+  }
+  return Number(order.total_shipped_weight_kg ?? 0);
+};
+
+// Dataset dummy padat: 4 Kompleks -> 11 Unit -> 26 Zona -> 62 Stapel terisi semua
+const buildMassiveDummyData = (todayYmd) => {
+  const complexes = [
+    {
+      id: "cmp-crb-01",
+      code: "KMP-CRB-01",
+      name: "Kompleks Pegambiran Cirebon",
+      fullName: "Kompleks Pergudangan Pegambiran Cirebon",
+      address: "Jl. Pegambiran No. 45, Lemahwungkuk, Kota Cirebon"
+    },
+    {
+      id: "cmp-idm-02",
+      code: "KMP-IDM-02",
+      name: "Kompleks Jatibarang Indramayu",
+      fullName: "Kompleks Pergudangan Jatibarang Indramayu",
+      address: "Jl. Raya Jatibarang - Karangampel Km. 4, Indramayu"
+    },
+    {
+      id: "cmp-sbg-03",
+      code: "KMP-SBG-03",
+      name: "Kompleks Pamanukan Subang",
+      fullName: "Kompleks Pergudangan Pamanukan Subang",
+      address: "Jl. Pantura Pamanukan No. 112, Subang"
+    },
+    {
+      id: "cmp-krw-04",
+      code: "KMP-KRW-04",
+      name: "Kompleks Telukjambe Karawang",
+      fullName: "Kompleks Pergudangan Telukjambe Karawang",
+      address: "Kawasan Industri Telukjambe Timur, Karawang"
+    }
+  ];
+
+  const complexConfigs = [
+    {
+      complexId: "cmp-crb-01",
+      units: [
+        {
+          code: "GDG-CRB-U1",
+          name: "Gudang Semi Modern U1 (Beras CBP)",
+          capKg: 1800000,
+          zones: [
+            {
+              code: "ZN-CRB-1A",
+              name: "Zona Utara A",
+              stapels: [
+                { code: "STP-CRB-1A1", name: "Stapel 1A-1 · Beras CBP Thai 5%", commodity: "Beras CBP", cap: 600000, ratio: 0.98 },
+                { code: "STP-CRB-1A2", name: "Stapel 1A-2 · Beras CBP Viet 5%", commodity: "Beras CBP", cap: 600000, ratio: 0.95 }
+              ]
+            },
+            {
+              code: "ZN-CRB-1B",
+              name: "Zona Selatan B",
+              stapels: [
+                { code: "STP-CRB-1B1", name: "Stapel 1B-1 · Beras CBP Lokal", commodity: "Beras CBP", cap: 300000, ratio: 0.92 },
+                { code: "STP-CRB-1B2", name: "Stapel 1B-2 · Beras CBP Cadangan", commodity: "Beras CBP", cap: 300000, ratio: 0.90 }
+              ]
+            }
+          ]
+        },
+        {
+          code: "GDG-CRB-U2",
+          name: "Gudang Konvensional U2 (Beras SPHP)",
+          capKg: 1400000,
+          zones: [
+            {
+              code: "ZN-CRB-2A",
+              name: "Zona Timur A",
+              stapels: [
+                { code: "STP-CRB-2A1", name: "Stapel 2A-1 · Beras SPHP 5kg", commodity: "Beras SPHP", cap: 450000, ratio: 0.96 },
+                { code: "STP-CRB-2A2", name: "Stapel 2A-2 · Beras SPHP 10kg", commodity: "Beras SPHP", cap: 450000, ratio: 0.91 }
+              ]
+            },
+            {
+              code: "ZN-CRB-2B",
+              name: "Zona Barat B",
+              stapels: [
+                { code: "STP-CRB-2B1", name: "Stapel 2B-1 · Beras SPHP Karung", commodity: "Beras SPHP", cap: 500000, ratio: 0.93 }
+              ]
+            }
+          ]
+        },
+        {
+          code: "GDG-CRB-U3",
+          name: "Gudang Penyangga U3 (Gula & Minyak)",
+          capKg: 1000000,
+          zones: [
+            {
+              code: "ZN-CRB-3A",
+              name: "Zona Utama A",
+              stapels: [
+                { code: "STP-CRB-3A1", name: "Stapel 3A-1 · Gula Kristal Putih", commodity: "Gula Konsumsi", cap: 500000, ratio: 0.94 },
+                { code: "STP-CRB-3A2", name: "Stapel 3A-2 · Minyak Goreng Kemasan", commodity: "Minyakita", cap: 500000, ratio: 0.89 }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      complexId: "cmp-idm-02",
+      units: [
+        {
+          code: "GDG-IDM-U1",
+          name: "Gudang Filial U1 (Gabah Kering Giling)",
+          capKg: 2000000,
+          zones: [
+            {
+              code: "ZN-IDM-1A",
+              name: "Blok Silo & Karung A",
+              stapels: [
+                { code: "STP-IDM-1A1", name: "Stapel 1A-1 · GKG Panen Indramayu", commodity: "Gabah GKG", cap: 500000, ratio: 0.88 },
+                { code: "STP-IDM-1A2", name: "Stapel 1A-2 · GKG Mitra Tani", commodity: "Gabah GKG", cap: 500000, ratio: 0.82 },
+                { code: "STP-IDM-1A3", name: "Stapel 1A-3 · GKG Pengadaan DN", commodity: "Gabah GKG", cap: 500000, ratio: 0.79 }
+              ]
+            },
+            {
+              code: "ZN-IDM-1B",
+              name: "Blok Karung B",
+              stapels: [
+                { code: "STP-IDM-1B1", name: "Stapel 1B-1 · GKG Cadangan Filial", commodity: "Gabah GKG", cap: 500000, ratio: 0.77 }
+              ]
+            }
+          ]
+        },
+        {
+          code: "GDG-IDM-U2",
+          name: "Gudang Filial U2 (Beras Medium)",
+          capKg: 1500000,
+          zones: [
+            {
+              code: "ZN-IDM-2A",
+              name: "Zona Distribusi A",
+              stapels: [
+                { code: "STP-IDM-2A1", name: "Stapel 2A-1 · Beras Medium Jatibarang", commodity: "Beras Medium", cap: 500000, ratio: 0.84 },
+                { code: "STP-IDM-2A2", name: "Stapel 2A-2 · Beras Medium Karangampel", commodity: "Beras Medium", cap: 500000, ratio: 0.80 }
+              ]
+            },
+            {
+              code: "ZN-IDM-2B",
+              name: "Zona Cadangan B",
+              stapels: [
+                { code: "STP-IDM-2B1", name: "Stapel 2B-1 · Beras SPHP Filial", commodity: "Beras SPHP", cap: 500000, ratio: 0.78 }
+              ]
+            }
+          ]
+        },
+        {
+          code: "GDG-IDM-U3",
+          name: "Gudang Filial U3 (Komoditas Pangan)",
+          capKg: 1000000,
+          zones: [
+            {
+              code: "ZN-IDM-3A",
+              name: "Zona Pangan A",
+              stapels: [
+                { code: "STP-IDM-3A1", name: "Stapel 3A-1 · Gula Konsumsi Filial", commodity: "Gula Konsumsi", cap: 500000, ratio: 0.83 },
+                { code: "STP-IDM-3A2", name: "Stapel 3A-2 · Minyakita Filial", commodity: "Minyakita", cap: 500000, ratio: 0.76 }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      complexId: "cmp-sbg-03",
+      units: [
+        {
+          code: "GDG-SBG-U1",
+          name: "Gudang Sentra U1 (Beras Premium & CBP)",
+          capKg: 1600000,
+          zones: [
+            {
+              code: "ZN-SBG-1A",
+              name: "Zona Penerimaan A",
+              stapels: [
+                { code: "STP-SBG-1A1", name: "Stapel 1A-1 · Beras CBP Pamanukan", commodity: "Beras CBP", cap: 400000, ratio: 0.65 },
+                { code: "STP-SBG-1A2", name: "Stapel 1A-2 · Beras Medium Subang", commodity: "Beras Medium", cap: 400000, ratio: 0.58 }
+              ]
+            },
+            {
+              code: "ZN-SBG-1B",
+              name: "Zona Penyimpanan B",
+              stapels: [
+                { code: "STP-SBG-1B1", name: "Stapel 1B-1 · Beras SPHP 5kg", commodity: "Beras SPHP", cap: 400000, ratio: 0.54 },
+                { code: "STP-SBG-1B2", name: "Stapel 1B-2 · Beras SPHP 10kg", commodity: "Beras SPHP", cap: 400000, ratio: 0.52 }
+              ]
+            }
+          ]
+        },
+        {
+          code: "GDG-SBG-U2",
+          name: "Gudang Sentra U2 (Gabah & Pangan)",
+          capKg: 1200000,
+          zones: [
+            {
+              code: "ZN-SBG-2A",
+              name: "Zona Gabah A",
+              stapels: [
+                { code: "STP-SBG-2A1", name: "Stapel 2A-1 · GKG Panen Subang", commodity: "Gabah GKG", cap: 600000, ratio: 0.62 }
+              ]
+            },
+            {
+              code: "ZN-SBG-2B",
+              name: "Zona Pangan B",
+              stapels: [
+                { code: "STP-SBG-2B1", name: "Stapel 2B-1 · Gula Kristal Putih", commodity: "Gula Konsumsi", cap: 600000, ratio: 0.56 }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      complexId: "cmp-krw-04",
+      units: [
+        {
+          code: "GDG-KRW-U1",
+          name: "Gudang Penyangga U1 (Beras & Gula)",
+          capKg: 1600000,
+          zones: [
+            {
+              code: "ZN-KRW-1A",
+              name: "Zona Utama A",
+              stapels: [
+                { code: "STP-KRW-1A1", name: "Stapel 1A-1 · Beras CBP Karawang", commodity: "Beras CBP", cap: 500000, ratio: 0.36 },
+                { code: "STP-KRW-1A2", name: "Stapel 1A-2 · Beras SPHP Karawang", commodity: "Beras SPHP", cap: 500000, ratio: 0.32 }
+              ]
+            },
+            {
+              code: "ZN-KRW-1B",
+              name: "Zona Buffer B",
+              stapels: [
+                { code: "STP-KRW-1B1", name: "Stapel 1B-1 · Gula Konsumsi Buffer", commodity: "Gula Konsumsi", cap: 600000, ratio: 0.28 }
+              ]
+            }
+          ]
+        },
+        {
+          code: "GDG-KRW-U2",
+          name: "Gudang Penyangga U2 (Minyak & Cadangan)",
+          capKg: 1400000,
+          zones: [
+            {
+              code: "ZN-KRW-2A",
+              name: "Zona Distribusi A",
+              stapels: [
+                { code: "STP-KRW-2A1", name: "Stapel 2A-1 · Minyakita Kemasan", commodity: "Minyakita", cap: 700000, ratio: 0.34 },
+                { code: "STP-KRW-2A2", name: "Stapel 2A-2 · Beras Medium Cadangan", commodity: "Beras Medium", cap: 700000, ratio: 0.26 }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ];
+
+  const units = [];
+  const zones = [];
+  const stapels = [];
+
+  complexConfigs.forEach((cfg) => {
+    cfg.units.forEach((uTpl, uIdx) => {
+      const unitId = `unt-${cfg.complexId}-${uIdx + 1}`;
+      let uStock = 0;
+      let uCap = 0;
+
+      uTpl.zones.forEach((zTpl, zIdx) => {
+        const zoneId = `zn-${unitId}-${zIdx + 1}`;
+        let zStock = 0;
+        let zCap = 0;
+
+        zTpl.stapels.forEach((sTpl, sIdx) => {
+          const stStock = Math.round(sTpl.cap * sTpl.ratio);
+          const stCap = sTpl.cap;
+          zStock += stStock;
+          zCap += stCap;
+
+          stapels.push({
+            id: `stp-${zoneId}-${sIdx + 1}`,
+            warehouse_unit_id: unitId,
+            warehouse_zone_id: zoneId,
+            code: sTpl.code,
+            name: sTpl.name,
+            commodity_name: sTpl.commodity,
+            current_stock_kg: stStock,
+            max_capacity_kg: stCap,
+            status: stStock / stCap >= 0.9 ? "FULL" : "ACTIVE"
+          });
+        });
+
+        uStock += zStock;
+        uCap += zCap;
+
+        zones.push({
+          id: zoneId,
+          warehouse_unit_id: unitId,
+          code: zTpl.code,
+          name: zTpl.name,
+          current_stock_kg: zStock,
+          max_capacity_kg: zCap
+        });
+      });
+
+      units.push({
+        id: unitId,
+        warehouse_complex_id: cfg.complexId,
+        code: uTpl.code,
+        name: uTpl.name,
+        current_stock_kg: uStock,
+        max_capacity_kg: Math.max(uCap, uTpl.capKg),
+        status: "ACTIVE"
+      });
+    });
+  });
+
+  const inboundOrders = [
+    {
+      id: "inb-01",
+      inbound_number: "INB-20261204-001",
+      inbound_date: `${todayYmd}T07:45:00+07:00`,
+      total_net_weight_kg: 185000,
+      approval_status: "APPROVED"
+    },
+    {
+      id: "inb-02",
+      inbound_number: "INB-20261204-002",
+      inbound_date: `${todayYmd}T09:15:00+07:00`,
+      total_net_weight_kg: 120000,
+      approval_status: "PENDING"
+    },
+    {
+      id: "inb-03",
+      inbound_number: "INB-20261204-003",
+      inbound_date: `${todayYmd}T10:40:00+07:00`,
+      total_net_weight_kg: 95000,
+      approval_status: "PENDING"
+    },
+    {
+      id: "inb-04",
+      inbound_number: "INB-20261204-004",
+      inbound_date: `${todayYmd}T11:20:00+07:00`,
+      total_net_weight_kg: 75000,
+      approval_status: "APPROVED"
+    }
+  ];
+
+  const outboundOrders = [
+    {
+      id: "out-01",
+      outbound_number: "OUT-20261204-001",
+      outbound_date: `${todayYmd}T08:20:00+07:00`,
+      total_shipped_weight_kg: 140000,
+      approval_status: "APPROVED"
+    },
+    {
+      id: "out-02",
+      outbound_number: "OUT-20261204-002",
+      outbound_date: `${todayYmd}T09:55:00+07:00`,
+      total_shipped_weight_kg: 88000,
+      approval_status: "PENDING"
+    },
+    {
+      id: "out-03",
+      outbound_number: "OUT-20261204-003",
+      outbound_date: `${todayYmd}T11:05:00+07:00`,
+      total_shipped_weight_kg: 62000,
+      approval_status: "APPROVED"
+    }
+  ];
+
+  const recentLogs = [
+    {
+      id: "log-1",
+      action: "APPROVE",
+      table_name: "inbound_orders",
+      actor: { name: "Kepala Kompleks Cirebon" },
+      created_at: `${todayYmd}T11:30:00+07:00`
+    },
+    {
+      id: "log-2",
+      action: "CREATE",
+      table_name: "stock_mutations",
+      actor: { name: "Kepala Unit Gudang U1" },
+      created_at: `${todayYmd}T10:50:00+07:00`
+    },
+    {
+      id: "log-3",
+      action: "QC_VERIFY",
+      table_name: "stock_batches",
+      actor: { name: "Petugas QC BULOG" },
+      created_at: `${todayYmd}T10:10:00+07:00`
+    },
+    {
+      id: "log-4",
+      action: "WEIGH_OUT",
+      table_name: "outbound_orders",
+      actor: { name: "Juru Timbang Jembatan" },
+      created_at: `${todayYmd}T09:35:00+07:00`
+    },
+    {
+      id: "log-5",
+      action: "ISSUE_BAST",
+      table_name: "bast_documents",
+      actor: { name: "Nana Supriatna (Super Admin)" },
+      created_at: `${todayYmd}T08:40:00+07:00`
+    }
+  ];
+
+  return {
+    complexes,
+    units,
+    zones,
+    stapels,
+    batchesCount: stapels.length,
+    inboundOrders,
+    outboundOrders,
+    pendingCounts: {
+      inbound: 2,
+      outbound: 1,
+      mutation: 4,
+      opname: 2,
+      bastDraft: 3
+    },
+    recentLogs
+  };
+};
 
 export default function SuperAdminDashboard() {
   const { user } = useContext(AuthContext);
+  const [selectedComplexId, setSelectedComplexId] = useState("ALL");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [expandedUnits, setExpandedUnits] = useState({});
 
-  const [stats, setStats] = useState({
-    totalEmployees: 0,
-    totalBranches: 0,
-    totalDepartments: 0,
-    totalProjects: 0,
-    activeProjects: 0,
-    pendingCashAdvances: 0,
-    pendingOvertimes: 0,
-    todayPresent: 0,
-    todayLate: 0,
-  });
-  
-  const [myAttendancesMap, setMyAttendancesMap] = useState({});
-  const [myShiftsMap, setMyShiftsMap] = useState({});
-  const [loading, setLoading] = useState(true);
+  const todayYmd = useMemo(() => getTodayLocalDateStr(), []);
+  const dummyData = useMemo(() => buildMassiveDummyData(todayYmd), [todayYmd]);
 
-  const [calendarDate, setCalendarDate] = useState(new Date());
+  const {
+    complexes,
+    units,
+    zones,
+    stapels,
+    batchesCount,
+    inboundOrders,
+    outboundOrders,
+    pendingCounts,
+    recentLogs
+  } = dummyData;
 
-  const [attendanceStatus, setAttendanceStatus] = useState("Belum Absen Hari Ini");
-  const [todayAttendanceId, setTodayAttendanceId] = useState(null);
-  const [todayProjectId, setTodayProjectId] = useState(null);
-  const [todayShiftInfo, setTodayShiftInfo] = useState("Memuat jadwal shift...");
-  const [todayProjectName, setTodayProjectName] = useState("Penugasan Operasional");
-  const [loadingAbsen, setLoadingAbsen] = useState(false);
+  const complexHierarchy = useMemo(() => {
+    const enrichedUnits = units.map((u) => {
+      const unitZones = zones.filter((z) => z.warehouse_unit_id === u.id);
+      const unitZoneIds = new Set(unitZones.map((z) => z.id));
+      const unitStapels = stapels.filter(
+        (s) =>
+          s.warehouse_unit_id === u.id ||
+          (s.warehouse_zone_id && unitZoneIds.has(s.warehouse_zone_id))
+      );
 
-  const [attendanceActionType, setAttendanceActionType] = useState("clock-in");
-  const [showCameraModal, setShowCameraModal] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState(null);
-  const [currentCoords, setCurrentCoords] = useState({ lat: 0, lon: 0 });
-  const [currentAddress, setCurrentAddress] = useState("Mengambil alamat lokasi...");
-  const [logoImage, setLogoImage] = useState(null);
-  
-  const videoRef = useRef(null);
-  const canvasRef = useRef(null);
-  const streamRef = useRef(null);
+      const stockKg = Number(u.current_stock_kg || 0);
+      const capKg = Number(u.max_capacity_kg || 0);
+      const availableKg = Math.max(0, capKg - stockKg);
+      const pct = capKg > 0 ? Math.min(100, (stockKg / capKg) * 100) : 0;
 
-  useEffect(() => {
-    const img = new Image();
-    img.src = "/images/logos/logopetropacific.png";
-    img.onload = () => setLogoImage(img);
-  }, []);
-
-  useEffect(() => {
-    const fetchDashboardData = async () => {
-      try {
-        const todayStr = new Date().toISOString().split("T")[0];
-        const currentUserId = user?.id || localStorage.getItem("user_id");
-
-        // Menggunakan parameter limit yang besar agar data tidak terpotong pagination
-        const [empRes, branchRes, deptRes, projRes, caRes, otRes, attRes, shiftRes] = await Promise.all([
-          api.get("/employees?limit=1000").catch(() => ({ data: { data: [] } })),
-          api.get("/branches?limit=1000").catch(() => ({ data: { data: [] } })),
-          api.get("/departments?limit=1000").catch(() => ({ data: { data: [] } })),
-          api.get("/projects?limit=1000").catch(() => ({ data: { data: [] } })),
-          api.get("/cash-advances?status=Pending&limit=1000").catch(() => ({ data: { data: [] } })),
-          api.get("/overtimes?status=Pending&limit=1000").catch(() => ({ data: { data: [] } })),
-          api.get("/attendances?limit=1000").catch(() => ({ data: { data: [] } })),
-          api.get("/employee-shifts?limit=1000").catch(() => ({ data: { data: [] } })),
-        ]);
-
-        const extractData = (res) => {
-          if (Array.isArray(res.data)) return res.data;
-          if (res.data && Array.isArray(res.data.data)) return res.data.data;
-          return [];
-        };
-
-        const employees = extractData(empRes);
-        const branches = extractData(branchRes);
-        const departments = extractData(deptRes);
-        const projects = extractData(projRes);
-        const cashAdvances = extractData(caRes);
-        const overtimes = extractData(otRes);
-        const allAttendances = extractData(attRes);
-        const allEmployeeShifts = extractData(shiftRes);
-
-        const activeProj = projects.filter(p => 
-          p.status && (p.status.toLowerCase() === "active" || p.status.toLowerCase() === "ongoing")
+      const fullStapelCount = unitStapels.filter((s) => {
+        const sCap = Number(s.max_capacity_kg || 0);
+        const sStock = Number(s.current_stock_kg || 0);
+        return (
+          String(s.status || "").toUpperCase() === "FULL" ||
+          (sCap > 0 && (sStock / sCap) * 100 >= 90)
         );
+      }).length;
 
-        const todayAttendances = allAttendances.filter(a => a.date === todayStr);
-        
-        const presentCount = todayAttendances.length;
-        const lateCount = todayAttendances.filter(a => a.status && a.status.toLowerCase().includes("late")).length;
+      return {
+        ...u,
+        stockKg,
+        capKg,
+        availableKg,
+        pct,
+        zoneCount: unitZones.length,
+        stapelCount: unitStapels.length,
+        fullStapelCount,
+        zonesDetail: unitZones.map((z) => {
+          const zStapels = unitStapels
+            .filter((s) => s.warehouse_zone_id === z.id)
+            .map((s) => {
+              const sCap = Number(s.max_capacity_kg || 0);
+              const sStock = Number(s.current_stock_kg || 0);
+              const sPct = sCap > 0 ? Math.min(100, (sStock / sCap) * 100) : 0;
+              return { ...s, stockKg: sStock, capKg: sCap, pct: sPct };
+            });
 
-        const userAttendances = allAttendances.filter(a => {
-          const empId = a.employee_id || a.Employee?.id;
-          return String(empId) === String(currentUserId);
-        });
-        const attMap = {};
-        userAttendances.forEach(item => {
-          attMap[item.date] = item;
-        });
-        setMyAttendancesMap(attMap);
+          const zStock = zStapels.reduce((acc, s) => acc + s.stockKg, 0);
+          const zCap = zStapels.reduce((acc, s) => acc + s.capKg, 0);
+          const zPct = zCap > 0 ? Math.min(100, (zStock / zCap) * 100) : 0;
 
-        const userShifts = allEmployeeShifts.filter(s => {
-          const empId = s.employee_id || s.Employee?.id || s.raw_employee_id;
-          return String(empId) === String(currentUserId) || String(s.Employee?.id) === String(currentUserId);
-        });
-
-        const shiftMap = {};
-        userShifts.forEach(item => {
-          shiftMap[item.date] = item;
-        });
-        setMyShiftsMap(shiftMap);
-
-        const userTodayAtt = todayAttendances.find(a => {
-          const empId = a.employee_id || a.Employee?.id;
-          return String(empId) === String(currentUserId);
-        });
-        if (userTodayAtt) {
-          setTodayAttendanceId(userTodayAtt.id);
-          setTodayProjectId(userTodayAtt.project_id || userTodayAtt.Project?.id);
-          setAttendanceStatus(userTodayAtt.clock_out ? "Sudah Clock Out" : "Sudah Clock In");
-        }
-
-        const myTodayShift = shiftMap[todayStr];
-        if (myTodayShift && myTodayShift.Shift) {
-          const shiftName = myTodayShift.Shift.name || "Shift Reguler";
-          const clockIn = myTodayShift.Shift.clock_in_time || "08:00";
-          const clockOut = myTodayShift.Shift.clock_out_time || "17:00";
-          setTodayShiftInfo(`${shiftName} (${clockIn} - ${clockOut})`);
-          
-          const projName = myTodayShift.Project?.name || myTodayShift.project_name;
-          if (projName) {
-            setTodayProjectName(projName);
-          }
-
-          const projId = myTodayShift.project_id || myTodayShift.Project?.id || myTodayShift.raw_project_id;
-          if (projId) {
-            setTodayProjectId(projId);
-          }
-        } else {
-          setTodayShiftInfo("Tidak ada jadwal shift / Libur");
-        }
-
-        setStats({
-          totalEmployees: employees.length,
-          totalBranches: branches.length,
-          totalDepartments: departments.length,
-          totalProjects: projects.length,
-          activeProjects: activeProj.length > 0 ? activeProj.length : projects.length,
-          pendingCashAdvances: cashAdvances.length,
-          pendingOvertimes: overtimes.length,
-          todayPresent: presentCount,
-          todayLate: lateCount,
-        });
-      } catch (error) {
-        console.error(error);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchDashboardData();
-  }, [user]);
-
-  const formatTimeDisplay = (timeStr) => {
-    if (!timeStr) return "";
-    try {
-      const date = new Date(timeStr);
-      if (!isNaN(date.getTime())) {
-        return date.toLocaleTimeString("id-ID", {
-          timeZone: "Asia/Jakarta",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false
-        });
-      }
-    } catch (e) {
-      console.error(e);
-    }
-    if (timeStr.includes("T")) {
-      const parts = timeStr.split("T")[1];
-      return parts ? parts.slice(0, 5) : "";
-    }
-    if (timeStr.includes(" ")) {
-      const parts = timeStr.split(" ")[1];
-      return parts ? parts.slice(0, 5) : "";
-    }
-    return timeStr.slice(0, 5);
-  };
-
-  const handlePreviewAttendance = (attRecord) => {
-    if (!attRecord) return;
-
-    const apiBase = import.meta.env.VITE_API_BASE_URL || 'https://hrmsapi.petrolum.cloud/api';
-    const serverBaseUrl = apiBase.replace('/api', '');
-    
-    const cleanInUrl = attRecord.selfie_in_url ? attRecord.selfie_in_url.replace(/^\/+/, '') : null;
-    const cleanOutUrl = attRecord.selfie_out_url ? attRecord.selfie_out_url.replace(/^\/+/, '') : null;
-
-    const selfieInUrl = cleanInUrl ? `${serverBaseUrl}/${cleanInUrl}` : null;
-    const selfieOutUrl = cleanOutUrl ? `${serverBaseUrl}/${cleanOutUrl}` : null;
-
-    Swal.fire({
-      title: `<div style="font-size: 15px; font-weight: bold; padding-right: 25px; text-align: left;">Detail Absensi (${attRecord.date})</div>`,
-      html: `
-        <div style="text-align: left; font-size: 13px; line-height: 1.5; color: #334155; max-height: 75vh; overflow-y: auto; padding-right: 4px;">
-          <div style="background: #f8fafc; padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; border: 1px solid #e2e8f0;">
-            <p style="margin: 0 0 6px 0;"><b>Status:</b> <span style="color: ${attRecord.status?.toLowerCase().includes('late') ? '#d97706' : '#059669'}; font-weight: bold;">${attRecord.status || 'Hadir'}</span></p>
-            <p style="margin: 0 0 6px 0;"><b>Clock In:</b> ${formatTimeDisplay(attRecord.clock_in)}</p>
-            <p style="margin: 0;"><b>Clock Out:</b> ${attRecord.clock_out ? formatTimeDisplay(attRecord.clock_out) : 'Belum Clock Out'}</p>
-          </div>
-          
-          <div style="display: flex; flex-direction: column; gap: 12px;">
-            ${selfieInUrl ? `
-              <div style="background: #0f172a; padding: 10px; border-radius: 10px; border: 1px solid #e2e8f0; text-align: center;">
-                <p style="font-weight: bold; margin: 0 0 6px 0; font-size: 12px; color: #cbd5e1;">📷 Foto Clock In (Masuk)</p>
-                <img src="${selfieInUrl}" onerror="this.onerror=null; this.src='https://via.placeholder.com/150?text=Gagal+Muat';" style="width: 100%; max-height: 320px; object-fit: contain; border-radius: 8px; background: #000;" />
-              </div>
-            ` : ''}
-            
-            ${selfieOutUrl ? `
-              <div style="background: #0f172a; padding: 10px; border-radius: 10px; border: 1px solid #e2e8f0; text-align: center;">
-                <p style="font-weight: bold; margin: 0 0 6px 0; font-size: 12px; color: #cbd5e1;">📷 Foto Clock Out (Pulang)</p>
-                <img src="${selfieOutUrl}" onerror="this.onerror=null; this.src='https://via.placeholder.com/150?text=Gagal+Muat';" style="width: 100%; max-height: 320px; object-fit: contain; border-radius: 8px; background: #000;" />
-              </div>
-            ` : ''}
-          </div>
-        </div>
-      `,
-      width: 420,
-      showConfirmButton: false,
-      showCloseButton: true,
-      closeButtonHtml: '&times;'
+          return {
+            ...z,
+            stapelCount: zStapels.length,
+            stockKg: zStock,
+            capKg: zCap,
+            pct: zPct,
+            stapels: zStapels
+          };
+        })
+      };
     });
-  };
 
-  const handleMainButtonAction = () => {
-    if (attendanceStatus === "Belum Absen Hari Ini") {
-      setAttendanceActionType("clock-in");
-      initCameraAndGPS();
-    } else if (attendanceStatus === "Sudah Clock In" && todayAttendanceId) {
-      setAttendanceActionType("clock-out");
-      initCameraAndGPS();
-    }
-  };
+    const mapComplex = new Map();
+    complexes.forEach((c) => {
+      mapComplex.set(c.id, {
+        ...c,
+        units: []
+      });
+    });
 
-  const initCameraAndGPS = async () => {
-    if (!navigator.geolocation) {
-      Swal.fire({ icon: "error", title: "Oops...", text: "Browser Anda tidak mendukung Geolocation.", showConfirmButton: false, timer: 2000 });
-      return;
-    }
+    enrichedUnits.forEach((u) => {
+      if (u.warehouse_complex_id && mapComplex.has(u.warehouse_complex_id)) {
+        mapComplex.get(u.warehouse_complex_id).units.push(u);
+      }
+    });
 
-    setShowCameraModal(true);
+    return Array.from(mapComplex.values()).map((c) => {
+      const totalStockKg = c.units.reduce((acc, u) => acc + u.stockKg, 0);
+      const totalCapacityKg = c.units.reduce((acc, u) => acc + u.capKg, 0);
+      const occupancyPct =
+        totalCapacityKg > 0
+          ? Math.min(100, (totalStockKg / totalCapacityKg) * 100)
+          : 0;
+      const totalZones = c.units.reduce((acc, u) => acc + u.zoneCount, 0);
+      const totalStapels = c.units.reduce((acc, u) => acc + u.stapelCount, 0);
+      const criticalUnits = c.units.filter((u) => u.pct >= 90).length;
 
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        const lat = position.coords.latitude;
-        const lon = position.coords.longitude;
-        setCurrentCoords({ lat, lon });
+      return {
+        ...c,
+        totalStockKg,
+        totalCapacityKg,
+        occupancyPct,
+        totalZones,
+        totalStapels,
+        criticalUnits
+      };
+    });
+  }, [complexes, units, zones, stapels]);
 
-        try {
-          const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1`, {
-            headers: { 'Accept-Language': 'id' }
-          });
-          const data = await res.json();
-          if (data && data.display_name) {
-            setCurrentAddress(data.display_name);
-          } else {
-            setCurrentAddress("Alamat tidak dapat ditemukan");
-          }
-        } catch (e) {
-          console.error(e);
-          setCurrentAddress("Gagal memuat alamat internet");
-        }
-      },
-      () => {
-        Swal.fire({ icon: "error", title: "Gagal GPS", text: "Gagal mendeteksi lokasi GPS. Pastikan izin lokasi aktif.", showConfirmButton: false, timer: 2000 });
-        setShowCameraModal(false);
-      },
-      { enableHighAccuracy: true }
+  const visibleComplexes = useMemo(() => {
+    if (selectedComplexId === "ALL") return complexHierarchy;
+    return complexHierarchy.filter((c) => String(c.id) === String(selectedComplexId));
+  }, [complexHierarchy, selectedComplexId]);
+
+  const filteredUnits = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+
+    return visibleComplexes
+      .flatMap((c) =>
+        c.units.map((u) => ({
+          ...u,
+          complexName: c.name,
+          complexFullName: c.fullName || c.name
+        }))
+      )
+      .filter((u) => {
+        if (statusFilter === "CRITICAL" && u.pct < 90) return false;
+        if (statusFilter === "WARNING" && (u.pct < 75 || u.pct >= 90)) return false;
+        if (statusFilter === "NORMAL" && (u.pct < 40 || u.pct >= 75)) return false;
+        if (statusFilter === "LOW" && u.pct >= 40) return false;
+
+        if (!q) return true;
+        const matchUnit =
+          u.name.toLowerCase().includes(q) ||
+          u.code.toLowerCase().includes(q) ||
+          u.complexName.toLowerCase().includes(q);
+        const matchZoneOrStapel = u.zonesDetail.some(
+          (z) =>
+            z.name.toLowerCase().includes(q) ||
+            z.stapels.some(
+              (s) =>
+                s.name.toLowerCase().includes(q) ||
+                s.code.toLowerCase().includes(q) ||
+                (s.commodity_name || "").toLowerCase().includes(q)
+            )
+        );
+        return matchUnit || matchZoneOrStapel;
+      });
+  }, [visibleComplexes, statusFilter, searchQuery]);
+
+  const globalStats = useMemo(() => {
+    const totalStockKg = visibleComplexes.reduce((a, c) => a + c.totalStockKg, 0);
+    const totalCapacityKg = visibleComplexes.reduce(
+      (a, c) => a + c.totalCapacityKg,
+      0
+    );
+    const occupancyPct =
+      totalCapacityKg > 0
+        ? Math.min(100, (totalStockKg / totalCapacityKg) * 100)
+        : 0;
+
+    const totalZones = visibleComplexes.reduce((a, c) => a + c.totalZones, 0);
+    const totalStapels = visibleComplexes.reduce((a, c) => a + c.totalStapels, 0);
+    const totalUnits = visibleComplexes.reduce((a, c) => a + c.units.length, 0);
+    const criticalUnits = visibleComplexes.reduce((a, c) => a + c.criticalUnits, 0);
+
+    const todayInbounds = inboundOrders.filter((o) =>
+      isSameDay(o.inbound_date, todayYmd)
+    );
+    const todayOutbounds = outboundOrders.filter((o) =>
+      isSameDay(o.outbound_date, todayYmd)
     );
 
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ 
-        video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 1280 } }, 
-        audio: false 
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
-    } catch (err) {
-      console.error(err);
-      Swal.fire({ icon: "error", title: "Kamera Gagal", text: "Tidak dapat mengakses kamera perangkat. Periksa izin kamera browser.", showConfirmButton: false, timer: 2000 });
-      setShowCameraModal(false);
-    }
+    const todayInboundKg = todayInbounds.reduce(
+      (acc, o) => acc + extractOrderKg(o, "INBOUND"),
+      0
+    );
+    const todayOutboundKg = todayOutbounds.reduce(
+      (acc, o) => acc + extractOrderKg(o, "OUTBOUND"),
+      0
+    );
+
+    return {
+      totalStockKg,
+      totalCapacityKg,
+      occupancyPct,
+      totalZones,
+      totalStapels,
+      totalUnits,
+      criticalUnits,
+      todayInboundCount: todayInbounds.length,
+      todayInboundKg,
+      todayOutboundCount: todayOutbounds.length,
+      todayOutboundKg,
+      netTodayKg: todayInboundKg - todayOutboundKg
+    };
+  }, [visibleComplexes, inboundOrders, outboundOrders, todayYmd]);
+
+  const stapelAlerts = useMemo(() => {
+    return stapels
+      .map((s) => {
+        const cap = Number(s.max_capacity_kg || 0);
+        const stock = Number(s.current_stock_kg || 0);
+        const pct = cap > 0 ? Math.min(100, (stock / cap) * 100) : 0;
+        return { ...s, cap, stock, pct };
+      })
+      .filter((s) => s.pct >= 75 || String(s.status || "").toUpperCase() === "FULL")
+      .sort((a, b) => b.pct - a.pct)
+      .slice(0, 6);
+  }, [stapels]);
+
+  const toggleUnitExpand = (unitId) => {
+    setExpandedUnits((prev) => ({
+      ...prev,
+      [unitId]: !prev[unitId]
+    }));
   };
 
-  const closeCameraModal = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
-    }
-    setShowCameraModal(false);
-    setPreviewUrl(null);
+  const handleExpandAll = (expand) => {
+    const next = {};
+    filteredUnits.forEach((u) => {
+      next[u.id] = expand;
+    });
+    setExpandedUnits(next);
   };
 
-  const capturePhotoWithWatermark = () => {
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas) return;
+  const totalPendingAll =
+    pendingCounts.inbound +
+    pendingCounts.outbound +
+    pendingCounts.mutation +
+    pendingCounts.opname;
 
-    canvas.width = video.videoWidth || 720;
-    canvas.height = video.videoHeight || 1280;
-    const ctx = canvas.getContext("2d");
-
-    ctx.save();
-    ctx.scale(-1, 1);
-    ctx.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
-    ctx.restore();
-
-    if (logoImage) {
-      const targetHeight = 55;
-      const imgAspect = logoImage.width / logoImage.height;
-      const targetWidth = targetHeight * imgAspect;
-      ctx.drawImage(logoImage, 30, 30, targetWidth, targetHeight);
-    }
-
-    const employeeName = user?.nama || "Super Admin";
-    const employeeRole = user?.role || "Super Admin";
-    const timeNow = new Date().toLocaleString("id-ID", { dateStyle: "full", timeStyle: "medium" });
-
-    const leftMargin = 30;
-    const maxWidth = canvas.width - 60;
-
-    ctx.font = "14px sans-serif";
-    const addressWords = `🏠 ${currentAddress}`.split(" ");
-    let addressLines = [];
-    let currentLine = "";
-    for (let i = 0; i < addressWords.length; i++) {
-      const testLine = currentLine + addressWords[i] + " ";
-      if (ctx.measureText(testLine).width > maxWidth && i > 0) {
-        addressLines.push(currentLine);
-        currentLine = addressWords[i] + " ";
-      } else {
-        currentLine = testLine;
-      }
-    }
-    addressLines.push(currentLine);
-
-    let dynamicBoxHeight = 45 + 32 + 28 + 26 + 26 + (addressLines.length * 20) + 28 + 24 + 35;
-    let boxY = canvas.height - dynamicBoxHeight;
-
-    ctx.fillStyle = "rgba(15, 23, 42, 0.93)";
-    ctx.fillRect(0, boxY, canvas.width, dynamicBoxHeight);
-
-    ctx.fillStyle = "#3b82f6";
-    ctx.fillRect(0, boxY, canvas.width, 6);
-
-    let currentY = boxY + 60;
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 18px sans-serif";
-    ctx.fillText(`👤 ${employeeName}`, leftMargin, currentY);
-    currentY += 28;
-
-    ctx.fillStyle = "#38bdf8";
-    ctx.font = "bold 18px sans-serif";
-    ctx.fillText(`💼 ${employeeRole}`, leftMargin, currentY);
-    currentY += 28;
-
-    ctx.fillStyle = "#f8fafc";
-    ctx.font = "bold 18px sans-serif";
-    ctx.fillText(`📌 ${todayProjectName}`, leftMargin, currentY);
-    currentY += 26;
-
-    ctx.fillStyle = "#34d399";
-    ctx.font = "14px monospace";
-    ctx.fillText(`📍 ${currentCoords.lat.toFixed(6)}, ${currentCoords.lon.toFixed(6)}`, leftMargin, currentY);
-    currentY += 26;
-
-    ctx.font = "18px sans-serif";
-    ctx.fillStyle = "#cbd5e1";
-    for (let lineText of addressLines) {
-      ctx.fillText(lineText, leftMargin, currentY);
-      currentY += 20;
-    }
-    currentY += 4;
-
-    ctx.font = "bold 18px sans-serif";
-    ctx.fillStyle = "#fbbf24";
-    ctx.fillText(`🕒 ${timeNow}`, leftMargin, currentY);
-    currentY += 28;
-
-    ctx.fillStyle = "#38bdf8";
-    ctx.font = "bold 18px sans-serif";
-    ctx.fillText(`HRMS PT Petro Pacific by Nana Supriatna (KalaituDev)`, leftMargin, currentY);
-
-    const watermarkedImage = canvas.toDataURL("image/jpeg", 0.90);
-    setPreviewUrl(watermarkedImage);
-
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop());
-    }
-  };
-
-  const handleSubmitAttendance = async () => {
-    if (!previewUrl) {
-      Swal.fire({ icon: "warning", title: "Perhatian", text: "Silakan ambil foto terlebih dahulu!", showConfirmButton: false, timer: 1800 });
-      return;
-    }
-
-    if (!todayProjectId) {
-      Swal.fire({ icon: "error", title: "Gagal Absen", text: "ID Proyek untuk hari ini tidak ditemukan pada jadwal Anda.", showConfirmButton: false, timer: 2000 });
-      return;
-    }
-
-    setLoadingAbsen(true);
-    try {
-      if (attendanceActionType === "clock-in") {
-        const payload = {
-          project_id: todayProjectId,
-          latitude: currentCoords.lat,
-          longitude: currentCoords.lon,
-          selfie_in_url: previewUrl
-        };
-
-        await api.post("/attendances/clock-in", payload);
-        await Swal.fire({ icon: "success", title: "Berhasil!", text: "Clock In berhasil dicatat.", showConfirmButton: false, timer: 1500 });
-      } else {
-        const payload = {
-          project_id: todayProjectId,
-          selfie_out_url: previewUrl
-        };
-
-        await api.put("/attendances/clock-out", payload);
-        await Swal.fire({ icon: "success", title: "Berhasil!", text: "Clock Out berhasil dicatat.", showConfirmButton: false, timer: 1500 });
-      }
-
-      closeCameraModal();
-      setLoadingAbsen(false);
-      window.location.reload();
-    } catch (err) {
-      Swal.fire({ 
-        icon: "error", 
-        title: attendanceActionType === "clock-in" ? "Gagal Clock In" : "Gagal Clock Out", 
-        text: err.response?.data?.message || "Terjadi kesalahan pada server.", 
-        showConfirmButton: false, 
-        timer: 2000 
-      });
-      setLoadingAbsen(false);
-    }
-  };
-
-  const getDaysInMonth = (year, month) => new Date(year, month + 1, 0).getDate();
-  const getFirstDayOfMonth = (year, month) => {
-    let day = new Date(year, month, 1).getDay();
-    return day === 0 ? 6 : day - 1;
-  };
-
-  const year = calendarDate.getFullYear();
-  const month = calendarDate.getMonth();
-  const totalDays = getDaysInMonth(year, month);
-  const startDay = getFirstDayOfMonth(year, month);
-
-  const monthNames = [
-    "Januari", "Februari", "Maret", "April", "Mei", "Juni", 
-    "Juli", "Agustus", "September", "Oktober", "November", "Desember"
-  ];
-
-  const handlePrevMonth = () => setCalendarDate(new Date(year, month - 1, 1));
-  const handleNextMonth = () => setCalendarDate(new Date(year, month + 1, 1));
+  const overallTheme = getCapacityTheme(globalStats.occupancyPct);
 
   return (
     <DashboardLayout>
-      <div className="mb-6">
-        <h2 className="text-2xl font-bold text-gray-800 dark:text-white">
-          Dashboard Super Admin HRMS
-        </h2>
-        <p className="text-gray-600 dark:text-gray-400 text-sm mt-1">
-          Selamat datang kembali, <strong className="text-primary">{user?.nama || "Admin"}</strong>! Berikut adalah ringkasan operasional perusahaan hari ini.
-        </p>
-      </div>
+      <div className="space-y-6">
+        {/* Top Banner Header (Adaptif Light & Dark Theme) */}
+        <div className="rounded-2xl bg-gradient-to-r from-white via-indigo-50/80 to-sky-50/80 dark:from-slate-900 dark:via-slate-800 dark:to-indigo-950 text-slate-900 dark:text-white border border-slate-200/90 dark:border-slate-800 p-6 shadow-sm">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div>
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-100 text-indigo-700 dark:bg-white/10 dark:text-indigo-200 text-xs font-semibold">
+                  <Icon icon="solar:shield-check-bold" width="15" height="15" />
+                  PT Petro Pacific · Filial Perum BULOG
+                </span>
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-400/20 dark:border-amber-300/40 dark:text-amber-200 text-xs font-semibold">
+                  <Icon icon="solar:presentation-graph-bold" width="14" height="14" />
+                  Simulasi Demo · 4 Kompleks · 11 Unit · 26 Zona · 62 Stapel
+                </span>
+              </div>
+              <h1 className="text-xl md:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                Command Center & Monitoring Gudang
+              </h1>
+              <p className="text-xs md:text-sm text-slate-600 dark:text-slate-300 mt-1">
+                Halo,{" "}
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  {user?.name || user?.nama || "Super Admin"}
+                </span>{" "}
+                — Ringkasan okupansi gudang, arus pemasukan & pengeluaran harian, serta status stapel.
+              </p>
+            </div>
 
-      <div className="mb-6 p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex flex-col md:flex-row justify-between items-center gap-4">
-        <div className="flex items-center gap-4 w-full md:w-auto">
-          <div className="h-12 w-12 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-500/20 shrink-0">
-            <Icon icon="solar:clock-circle-bold-duotone" width="28" />
+            <div className="text-left lg:text-right">
+              <div className="text-xs text-slate-500 dark:text-slate-400">
+                Tanggal Operasional
+              </div>
+              <div className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                {new Date(`${todayYmd}T00:00:00`).toLocaleDateString("id-ID", {
+                  weekday: "long",
+                  day: "2-digit",
+                  month: "long",
+                  year: "numeric"
+                })}
+              </div>
+            </div>
           </div>
-          <div>
-            <h4 className="font-bold text-gray-800 dark:text-white text-base">Absensi & Shift Kehadiran Anda</h4>
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2 mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-              <span>Shift: <strong className="text-slate-700 dark:text-slate-300">{todayShiftInfo}</strong></span>
-              <span className="hidden sm:inline">•</span>
-              <span>Status: <span className="font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wide">{attendanceStatus}</span></span>
+
+          {/* Global Occupancy Progress Bar */}
+          <div className="mt-5 pt-4 border-t border-slate-200/80 dark:border-white/10">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-1.5">
+              <span className="text-slate-600 dark:text-slate-300 font-medium">
+                Okupansi Kapasitas:{" "}
+                <strong className="text-slate-900 dark:text-white">
+                  {formatTon(globalStats.totalStockKg)}
+                </strong>{" "}
+                dari{" "}
+                <strong className="text-slate-700 dark:text-slate-200">
+                  {formatTon(globalStats.totalCapacityKg)}
+                </strong>
+              </span>
+              <span className={`font-bold ${overallTheme.textClass} dark:text-indigo-200`}>
+                {globalStats.occupancyPct.toFixed(1)}% Terisi · {overallTheme.label}
+              </span>
+            </div>
+            <div className="w-full h-3 bg-slate-200/90 dark:bg-white/15 rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${overallTheme.barClass}`}
+                style={{ width: `${globalStats.occupancyPct}%` }}
+              />
             </div>
           </div>
         </div>
-        <div className="w-full md:w-auto flex justify-end">
-          <button
-            onClick={handleMainButtonAction}
-            disabled={loadingAbsen || attendanceStatus === "Sudah Clock Out"}
-            className={`h-11 px-6 font-bold text-xs rounded-xl shadow-sm transition-all w-full md:w-auto md:min-w-[160px] flex items-center justify-center gap-2 ${
-              attendanceStatus === "Sudah Clock Out"
-                ? "bg-emerald-500 text-white cursor-not-allowed opacity-90"
-                : attendanceStatus === "Sudah Clock In"
-                ? "bg-amber-500 text-white hover:opacity-90"
-                : "bg-primary text-white hover:opacity-90"
-            }`}
+
+        {/* 5 Colorful Operational KPI Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+          <Link
+            to="/super-admin/inbound-orders"
+            className="rounded-xl p-5 bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm hover:shadow-md transition-all"
           >
-            <Icon icon={attendanceStatus === "Sudah Clock In" ? "solar:logout-3-bold" : "solar:login-3-bold"} width="16" />
-            {loadingAbsen 
-              ? "Memproses..." 
-              : attendanceStatus === "Sudah Clock Out" 
-              ? "Sudah Selesai Absen" 
-              : attendanceStatus === "Sudah Clock In" 
-              ? "Clock Out / Pulang" 
-              : "Clock In / Masuk"}
-          </button>
-        </div>
-      </div>
-
-      {showCameraModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-800 flex flex-col items-center">
-            <h3 className="text-base font-bold text-slate-800 dark:text-white mb-1 flex items-center gap-2">
-              <Icon icon="solar:camera-bold-duotone" className="text-primary" width="22" />
-              {attendanceActionType === "clock-in" ? "Absensi Clock In (Masuk)" : "Absensi Clock Out (Pulang)"}
-            </h3>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-4 text-center truncate w-full">
-              📍 {currentAddress}
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-xs font-medium text-emerald-100">
+                  Pemasukan Hari Ini (Inbound)
+                </p>
+                <p className="text-xl md:text-2xl font-bold mt-1">
+                  {formatTon(globalStats.todayInboundKg)}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white/20">
+                <Icon icon="solar:import-bold-duotone" width="22" height="22" />
+              </div>
+            </div>
+            <p className="text-xs text-emerald-50 mt-3">
+              {globalStats.todayInboundCount} transaksi masuk ·{" "}
+              {formatKg(globalStats.todayInboundKg)}
             </p>
+          </Link>
 
-            <div className="relative rounded-2xl overflow-hidden bg-black w-full aspect-[9/16] max-h-[420px] flex items-center justify-center shadow-inner mb-4">
-              {!previewUrl ? (
-                <video 
-                  ref={videoRef} 
-                  autoPlay 
-                  playsInline 
-                  muted 
-                  className="w-full h-full object-cover scale-x-[-1]"
+          <Link
+            to="/super-admin/outbound-orders"
+            className="rounded-xl p-5 bg-gradient-to-br from-rose-500 to-orange-600 text-white shadow-sm hover:shadow-md transition-all"
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-xs font-medium text-rose-100">
+                  Pengeluaran Hari Ini (Outbound)
+                </p>
+                <p className="text-xl md:text-2xl font-bold mt-1">
+                  {formatTon(globalStats.todayOutboundKg)}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white/20">
+                <Icon icon="solar:export-bold-duotone" width="22" height="22" />
+              </div>
+            </div>
+            <p className="text-xs text-rose-50 mt-3">
+              {globalStats.todayOutboundCount} DO keluar ·{" "}
+              {formatKg(globalStats.todayOutboundKg)}
+            </p>
+          </Link>
+
+          <Link
+            to="/super-admin/stock-batches"
+            className="rounded-xl p-5 bg-gradient-to-br from-blue-600 to-indigo-700 text-white shadow-sm hover:shadow-md transition-all"
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-xs font-medium text-blue-100">
+                  Selisih Arus Hari Ini
+                </p>
+                <p className="text-xl md:text-2xl font-bold mt-1">
+                  {`${globalStats.netTodayKg >= 0 ? "+" : ""}${formatTon(
+                    globalStats.netTodayKg
+                  )}`}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white/20">
+                <Icon icon="solar:chart-square-bold-duotone" width="22" height="22" />
+              </div>
+            </div>
+            <p className="text-xs text-blue-100 mt-3">
+              Total Stok: {formatTon(globalStats.totalStockKg)} ({batchesCount} Batch)
+            </p>
+          </Link>
+
+          <Link
+            to="/super-admin/warehouse-complexes"
+            className="rounded-xl p-5 bg-gradient-to-br from-violet-600 to-purple-700 text-white shadow-sm hover:shadow-md transition-all"
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-xs font-medium text-purple-100">
+                  Infrastruktur Gudang
+                </p>
+                <p className="text-xl md:text-2xl font-bold mt-1">
+                  {`${visibleComplexes.length} Kompleks · ${globalStats.totalUnits} Unit`}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white/20">
+                <Icon icon="solar:buildings-2-bold-duotone" width="22" height="22" />
+              </div>
+            </div>
+            <p className="text-xs text-purple-100 mt-3">
+              {globalStats.totalZones} Zona · {globalStats.totalStapels} Stapel (
+              {globalStats.criticalUnits} Unit Kritis)
+            </p>
+          </Link>
+
+          <Link
+            to="/super-admin/stock-mutations"
+            className="rounded-xl p-5 bg-gradient-to-br from-amber-500 to-yellow-600 text-white shadow-sm hover:shadow-md transition-all"
+          >
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="text-xs font-medium text-amber-100">
+                  Menunggu ACC / Draft BAST
+                </p>
+                <p className="text-xl md:text-2xl font-bold mt-1">
+                  {`${totalPendingAll} Pending`}
+                </p>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white/20">
+                <Icon
+                  icon="solar:clipboard-check-bold-duotone"
+                  width="22"
+                  height="22"
                 />
-              ) : (
-                <img src={previewUrl} alt="Watermarked Selfie" className="w-full h-full object-cover rounded-xl" />
-              )}
-              <canvas ref={canvasRef} className="hidden" />
+              </div>
             </div>
+            <p className="text-xs text-amber-50 mt-3">
+              In:{pendingCounts.inbound} · Out:{pendingCounts.outbound} · Mut:
+              {pendingCounts.mutation} · Opn:{pendingCounts.opname} · BAST:
+              {pendingCounts.bastDraft}
+            </p>
+          </Link>
+        </div>
 
-            <div className="flex items-center justify-between gap-3 w-full">
-              <button 
-                onClick={closeCameraModal}
-                className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:opacity-80 transition-all"
+        {/* Section: Tab Selector Kompleks + Ringkasan Kapasitas Kompleks */}
+        <div className="bg-white dark:bg-card rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div>
+              <h2 className="text-base md:text-lg font-bold">
+                Pilih Kompleks Pergudangan
+              </h2>
+              <p className="text-xs text-slate-500">
+                Pilih tab kompleks untuk memfokuskan monitoring unit, zona, dan stapel.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-[11px]">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-sky-500" /> &lt;40% Longgar
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> 40–74% Normal
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> 75–89% Waspada
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-full bg-red-600" /> ≥90% Penuh
+              </span>
+            </div>
+          </div>
+
+          {/* Tab / Pill Bar Kompleks */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            <button
+              type="button"
+              onClick={() => setSelectedComplexId("ALL")}
+              className={`px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all cursor-pointer flex items-center gap-2 ${
+                selectedComplexId === "ALL"
+                  ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                  : "bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-indigo-300"
+              }`}
+            >
+              <Icon icon="solar:layers-minimalistic-bold-duotone" width="16" height="16" />
+              <span>Semua Kompleks</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                  selectedComplexId === "ALL"
+                    ? "bg-white/20 text-white"
+                    : "bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
+                }`}
               >
-                Batal
-              </button>
-
-              {!previewUrl ? (
-                <button 
-                  onClick={capturePhotoWithWatermark}
-                  className="flex-1 px-5 py-2.5 rounded-xl text-xs font-bold bg-primary text-white hover:opacity-90 flex items-center justify-center gap-2 shadow-sm transition-all"
-                >
-                  <Icon icon="solar:camera-circle-bold" width="20" />
-                  Ambil Foto
-                </button>
-              ) : (
-                <div className="flex gap-2 flex-1">
-                  <button 
-                    onClick={() => {
-                      setPreviewUrl(null);
-                      initCameraAndGPS();
-                    }}
-                    className="flex-1 px-3 py-2.5 rounded-xl text-xs font-semibold bg-amber-500/10 text-amber-600 border border-amber-500/20 hover:bg-amber-500/20 transition-all text-center"
-                  >
-                    Ulangi
-                  </button>
-                  <button 
-                    onClick={handleSubmitAttendance}
-                    disabled={loadingAbsen}
-                    className="flex-1 px-4 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:opacity-90 transition-all shadow-sm text-center"
-                  >
-                    {loadingAbsen ? "Mengirim..." : "Kirim Absen"}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {loading ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 w-full">
-          {[1, 2, 3, 4, 5, 6, 7].map((i) => (
-            <div key={i} className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 animate-pulse h-32"></div>
-          ))}
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 w-full">
-          <Link to="/super-admin/employee" className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm flex items-center justify-between hover:border-primary/50 transition-all group">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-primary transition-colors">Total Karyawan</p>
-              <h3 className="text-3xl font-black text-slate-900 dark:text-white mt-2">
-                {stats.totalEmployees} <span className="text-xs font-normal text-slate-400">Orang</span>
-              </h3>
-            </div>
-            <div className="h-12 w-12 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center border border-blue-500/20 group-hover:scale-105 transition-transform">
-              <Icon icon="solar:users-group-rounded-bold-duotone" width="28" />
-            </div>
-          </Link>
-
-          <Link to="/super-admin/project" className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm flex items-center justify-between hover:border-indigo-500/50 transition-all group">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-indigo-500 transition-colors">Project Aktif</p>
-              <h3 className="text-3xl font-black text-indigo-600 dark:text-indigo-400 mt-2">
-                {stats.activeProjects} <span className="text-xs font-normal text-slate-400">/ {stats.totalProjects} Total</span>
-              </h3>
-            </div>
-            <div className="h-12 w-12 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center border border-indigo-500/20 group-hover:scale-105 transition-transform">
-              <Icon icon="solar:folder-with-files-bold-duotone" width="28" />
-            </div>
-          </Link>
-
-          <Link to="/super-admin/attendances" className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm flex items-center justify-between hover:border-emerald-500/50 transition-all group">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-emerald-500 transition-colors">Hadir Hari Ini</p>
-              <h3 className="text-3xl font-black text-emerald-600 dark:text-emerald-400 mt-2">
-                {stats.todayPresent} <span className="text-xs font-normal text-slate-400">Karyawan</span>
-              </h3>
-            </div>
-            <div className="h-12 w-12 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center border border-emerald-500/20 group-hover:scale-105 transition-transform">
-              <Icon icon="solar:user-check-bold-duotone" width="28" />
-            </div>
-          </Link>
-
-          <Link to="/super-admin/attendances" className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm flex items-center justify-between hover:border-rose-500/50 transition-all group">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-rose-500 transition-colors">Terlambat Hari Ini</p>
-              <h3 className="text-3xl font-black text-rose-500 dark:text-rose-400 mt-2">
-                {stats.todayLate} <span className="text-xs font-normal text-slate-400">Orang</span>
-              </h3>
-            </div>
-            <div className="h-12 w-12 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center border border-rose-500/20 group-hover:scale-105 transition-transform">
-              <Icon icon="solar:clock-circle-bold-duotone" width="28" />
-            </div>
-          </Link>
-
-          <Link to="/super-admin/branch" className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm flex items-center justify-between hover:border-purple-500/50 transition-all group">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-purple-500 transition-colors">Cabang</p>
-              <h3 className="text-3xl font-black text-purple-600 dark:text-purple-400 mt-2">
-                {stats.totalBranches} <span className="text-xs font-normal text-slate-400">Lokasi</span>
-              </h3>
-            </div>
-            <div className="h-12 w-12 rounded-xl bg-purple-500/10 text-purple-500 flex items-center justify-center border border-purple-500/20 group-hover:scale-105 transition-transform">
-              <Icon icon="solar:shop-bold-duotone" width="28" />
-            </div>
-          </Link>
-
-          <Link to="/super-admin/department" className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm flex items-center justify-between hover:border-cyan-500/50 transition-all group">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-cyan-500 transition-colors">Departemen</p>
-              <h3 className="text-3xl font-black text-cyan-600 dark:text-cyan-400 mt-2">
-                {stats.totalDepartments} <span className="text-xs font-normal text-slate-400">Divisi</span>
-              </h3>
-            </div>
-            <div className="h-12 w-12 rounded-xl bg-cyan-500/10 text-cyan-500 flex items-center justify-center border border-cyan-500/20 group-hover:scale-105 transition-transform">
-              <Icon icon="solar:buildings-bold-duotone" width="28" />
-            </div>
-          </Link>
-
-          <Link to="/super-admin/cash-advances" className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm flex items-center justify-between hover:border-amber-500/50 transition-all group">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-amber-500 transition-colors">Pending Approval</p>
-              <h3 className="text-3xl font-black text-amber-500 dark:text-amber-400 mt-2">
-                {stats.pendingCashAdvances + stats.pendingOvertimes} <span className="text-xs font-normal text-slate-400">Item</span>
-              </h3>
-            </div>
-            <div className="h-12 w-12 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center border border-amber-500/20 group-hover:scale-105 transition-transform">
-              <Icon icon="solar:clipboard-text-bold-duotone" width="28" />
-            </div>
-          </Link>
-
-          <Link to="/super-admin/payroll-periods" className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm flex items-center justify-between hover:border-emerald-500/50 transition-all group">
-            <div>
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-emerald-500 transition-colors">Pusat Payroll</p>
-              <h3 className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-3">
-                Generate Gaji
-              </h3>
-            </div>
-            <div className="h-12 w-12 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center border border-emerald-500/20 group-hover:scale-105 transition-transform">
-              <Icon icon="solar:bill-list-bold-duotone" width="28" />
-            </div>
-          </Link>
-        </div>
-      )}
-
-      <div className="mt-10">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-4 gap-2">
-          <h3 className="text-lg font-bold text-gray-800 dark:text-white flex items-center gap-2">
-            <Icon icon="solar:calendar-bold-duotone" className="text-primary" width="22" />
-            Kalender Kehadiran & Shift Bulanan Anda
-          </h3>
-          
-          <div className="flex items-center gap-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 px-3 py-1.5 rounded-xl shadow-sm">
-            <button onClick={handlePrevMonth} className="text-slate-500 hover:text-primary transition-colors">
-              <Icon icon="solar:alt-arrow-left-linear" width="18" />
+                {complexHierarchy.length}
+              </span>
             </button>
-            <span className="font-bold text-xs text-slate-700 dark:text-slate-200 min-w-[110px] text-center">
-              {monthNames[month]} {year}
-            </span>
-            <button onClick={handleNextMonth} className="text-slate-500 hover:text-primary transition-colors">
-              <Icon icon="solar:alt-arrow-right-linear" width="18" />
-            </button>
-          </div>
-        </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm p-4 sm:p-6 overflow-x-auto">
-          <div className="flex flex-wrap items-center gap-4 mb-6 pb-4 border-b border-slate-100 dark:border-slate-800 text-xs">
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span>
-              <span className="text-slate-600 dark:text-slate-400">Hadir Tepat Waktu</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-full bg-amber-500 inline-block"></span>
-              <span className="text-slate-600 dark:text-slate-400">Terlambat (Late)</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-full bg-rose-500 inline-block"></span>
-              <span className="text-slate-600 dark:text-slate-400">Tidak Masuk / Alpha</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="w-3 h-3 rounded-full bg-slate-300 dark:bg-slate-700 inline-block"></span>
-              <span className="text-slate-600 dark:text-slate-400">Libur / Off / Belum Ada Jadwal</span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-7 gap-1.5 sm:gap-2 text-center font-bold text-[11px] sm:text-xs text-slate-400 mb-3 min-w-[320px]">
-            <span>Senin</span>
-            <span>Selasa</span>
-            <span>Rabu</span>
-            <span>Kamis</span>
-            <span>Jumat</span>
-            <span>Sabtu</span>
-            <span>Minggu</span>
-          </div>
-
-          <div className="grid grid-cols-7 gap-1.5 sm:gap-2 min-w-[320px]">
-            {Array.from({ length: startDay }).map((_, index) => (
-              <div key={`empty-${index}`} className="h-16 sm:h-20 rounded-xl bg-slate-50/30 dark:bg-slate-950/25 border border-transparent"></div>
-            ))}
-
-            {Array.from({ length: totalDays }).map((_, index) => {
-              const dayNum = index + 1;
-              const formattedDay = dayNum < 10 ? `0${dayNum}` : dayNum;
-              const formattedMonth = (month + 1) < 10 ? `0${month + 1}` : month + 1;
-              const dateStr = `${year}-${formattedMonth}-${formattedDay}`;
-
-              const attRecord = myAttendancesMap[dateStr];
-              const shiftRecord = myShiftsMap[dateStr];
-              
-              const todayFormatted = new Date().toISOString().split("T")[0];
-              const isPastOrToday = dateStr <= todayFormatted;
-
-              let statusColor = "bg-slate-50 dark:bg-slate-800/30 border-slate-100 dark:border-slate-800/60 text-slate-500 dark:text-slate-400";
-              let badgeText = "Libur / Off";
-
-              if (attRecord) {
-                if (attRecord.status && attRecord.status.toLowerCase().includes("late")) {
-                  statusColor = "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400 font-semibold";
-                  badgeText = "Terlambat";
-                } else {
-                  statusColor = "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 font-semibold";
-                  badgeText = "Hadir";
-                }
-              } else if (shiftRecord && shiftRecord.Shift) {
-                if (isPastOrToday) {
-                  statusColor = "bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-400 font-semibold";
-                  badgeText = "Tidak Masuk";
-                } else {
-                  statusColor = "bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400 font-semibold";
-                  badgeText = shiftRecord.Shift.name || "Terjadwal";
-                }
-              }
-
+            {complexHierarchy.map((comp) => {
+              const theme = getCapacityTheme(comp.occupancyPct);
+              const active = String(selectedComplexId) === String(comp.id);
               return (
-                <div 
-                  key={dateStr}
-                  onClick={() => attRecord && handlePreviewAttendance(attRecord)}
-                  className={`h-16 sm:h-20 p-1.5 sm:p-2.5 rounded-xl border flex flex-col justify-between transition-all overflow-hidden ${statusColor} ${attRecord ? 'cursor-pointer hover:scale-[1.02] hover:shadow-md' : ''}`}
-                  title={attRecord ? "Klik untuk melihat detail & foto absensi" : ""}
+                <button
+                  key={comp.id}
+                  type="button"
+                  onClick={() => setSelectedComplexId(String(comp.id))}
+                  className={`px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap border transition-all cursor-pointer flex items-center gap-2.5 ${
+                    active
+                      ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                      : "bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-indigo-300"
+                  }`}
                 >
-                  <div className="flex justify-between items-center">
-                    <span className="n-date text-[10px] sm:text-xs font-mono font-bold">{dayNum}</span>
-                    {attRecord ? (
-                      <span className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full shrink-0 ${badgeText === "Hadir" ? "bg-emerald-500" : "bg-amber-500"}`}></span>
-                    ) : shiftRecord && isPastOrToday ? (
-                      <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-rose-500 shrink-0"></span>
-                    ) : null}
+                  <span className={`w-2 h-2 rounded-full ${active ? "bg-white" : theme.dotClass}`} />
+                  <span>{comp.name}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                      active ? "bg-white/20 text-white" : theme.badgeClass
+                    }`}
+                  >
+                    {comp.occupancyPct.toFixed(1)}%
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Kartu Ringkasan Kompleks Terpilih */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 pt-1">
+            {visibleComplexes.map((comp) => {
+              const theme = getCapacityTheme(comp.occupancyPct);
+              return (
+                <div
+                  key={comp.id}
+                  className="p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 flex flex-col justify-between gap-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                        {comp.code}
+                      </span>
+                      <h3 className="font-bold text-sm leading-snug truncate">
+                        {comp.fullName || comp.name}
+                      </h3>
+                      <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                        {comp.address}
+                      </p>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-md border text-[10px] font-bold shrink-0 ${theme.badgeClass}`}
+                    >
+                      {theme.label}
+                    </span>
                   </div>
-                  
-                  <div className="overflow-hidden">
-                    {attRecord ? (
-                      <div className="text-[9px] sm:text-[10px] leading-tight">
-                        <div className="font-mono font-bold truncate">{formatTimeDisplay(attRecord.clock_in)}</div>
-                        <div className="text-slate-500 dark:text-slate-400 text-[8px] sm:text-[9px] truncate">{badgeText}</div>
-                      </div>
-                    ) : shiftRecord && shiftRecord.Shift ? (
-                      <div className="text-[9px] sm:text-[10px] leading-tight">
-                        <div className="font-semibold truncate">{shiftRecord.Shift.name}</div>
-                        <div className="text-slate-500 dark:text-slate-400 text-[8px] sm:text-[9px] truncate">{badgeText}</div>
-                      </div>
-                    ) : (
-                      <span className="text-[9px] sm:text-[10px] text-slate-400 italic">Libur</span>
-                    )}
+
+                  <div>
+                    <div className="flex justify-between text-xs mb-1">
+                      <span className="text-slate-500">
+                        {formatTon(comp.totalStockKg)} / {formatTon(comp.totalCapacityKg)}
+                      </span>
+                      <span className={`font-bold ${theme.textClass}`}>
+                        {comp.occupancyPct.toFixed(1)}%
+                      </span>
+                    </div>
+                    <div className="w-full h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${theme.barClass}`}
+                        style={{ width: `${comp.occupancyPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 pt-2 border-t border-slate-200/60 dark:border-slate-800">
+                    <span>
+                      <strong className="text-slate-700 dark:text-slate-200">{comp.units.length}</strong> Unit
+                    </span>
+                    <span>
+                      <strong className="text-slate-700 dark:text-slate-200">{comp.totalZones}</strong> Zona
+                    </span>
+                    <span>
+                      <strong className="text-slate-700 dark:text-slate-200">{comp.totalStapels}</strong> Stapel
+                    </span>
                   </div>
                 </div>
               );
             })}
+          </div>
+        </div>
+
+        {/* Section: Detail Unit, Zona & Stapel yang Lebih Clean */}
+        <div className="bg-white dark:bg-card rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <div>
+              <h2 className="text-base md:text-lg font-bold">
+                Detail Unit Gudang, Zona & Stapel
+              </h2>
+              <p className="text-xs text-slate-500">
+                Klik unit untuk melihat rincian stapel per zona dengan rapi, atau gunakan tombol buka/ringkas semua.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Filter Status */}
+              <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-800 p-0.5 bg-slate-50 dark:bg-slate-900 text-xs">
+                {[
+                  { key: "ALL", label: "Semua" },
+                  { key: "CRITICAL", label: "≥90%" },
+                  { key: "WARNING", label: "75–89%" },
+                  { key: "NORMAL", label: "40–74%" },
+                  { key: "LOW", label: "<40%" }
+                ].map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    onClick={() => setStatusFilter(f.key)}
+                    className={`px-2.5 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                      statusFilter === f.key
+                        ? "bg-white dark:bg-card text-indigo-600 dark:text-indigo-400 shadow-2xs font-semibold"
+                        : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Search */}
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Cari unit, zona, stapel, komoditas..."
+                className="px-3 py-1.5 rounded-lg text-xs border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 w-52 sm:w-60"
+              />
+
+              <button
+                type="button"
+                onClick={() => handleExpandAll(true)}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Buka Stapel
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExpandAll(false)}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Ringkas
+              </button>
+            </div>
+          </div>
+
+          {filteredUnits.length === 0 ? (
+            <div className="py-10 text-center text-sm text-slate-400">
+              Tidak ada unit gudang yang sesuai dengan filter atau pencarian.
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              {filteredUnits.map((unit) => {
+                const uTheme = getCapacityTheme(unit.pct);
+                const isExpanded = Boolean(expandedUnits[unit.id]);
+
+                return (
+                  <div
+                    key={unit.id}
+                    className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-900/30 overflow-hidden"
+                  >
+                    {/* Header Unit */}
+                    <div className="p-4 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+                      <div className="space-y-1 min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-sm md:text-base text-slate-900 dark:text-white">
+                            {unit.name}
+                          </span>
+                          <span className="px-2 py-0.5 text-[10px] font-mono rounded bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            {unit.code}
+                          </span>
+                          <span className="text-xs text-slate-400">
+                            · {unit.complexName}
+                          </span>
+                        </div>
+
+                        {/* Pill Ringkasan Zona */}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          {unit.zonesDetail.map((z) => {
+                            const zTheme = getCapacityTheme(z.pct);
+                            return (
+                              <span
+                                key={z.id}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] bg-white dark:bg-card border border-slate-200/80 dark:border-slate-800"
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full ${zTheme.dotClass}`} />
+                                <span className="font-medium">{z.name}</span>
+                                <span className="text-slate-400">
+                                  ({z.stapelCount} stp · {z.pct.toFixed(0)}%)
+                                </span>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Bar Kapasitas Unit & Tombol Detail Stapel */}
+                      <div className="w-full xl:w-96 shrink-0 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-700 dark:text-slate-200">
+                            {formatTon(unit.stockKg)}{" "}
+                            <span className="font-normal text-slate-400">
+                              / {formatTon(unit.capKg)}
+                            </span>
+                          </span>
+                          <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                            Sisa: {formatTon(unit.availableKg)}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded border text-[10px] font-bold ${uTheme.badgeClass}`}
+                          >
+                            {unit.pct.toFixed(1)}%
+                          </span>
+                        </div>
+
+                        <div className="w-full h-2.5 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${uTheme.barClass}`}
+                            style={{ width: `${unit.pct}%` }}
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-between pt-1">
+                          <span className="text-[11px] text-slate-400">
+                            {unit.zoneCount} Zona · {unit.stapelCount} Stapel terisi
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleUnitExpand(unit.id)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                          >
+                            <span>{isExpanded ? "Sembunyikan Stapel" : "Lihat Stapel"}</span>
+                            <Icon
+                              icon={
+                                isExpanded
+                                  ? "solar:alt-arrow-up-linear"
+                                  : "solar:alt-arrow-down-linear"
+                              }
+                              width="14"
+                              height="14"
+                            />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Daftar Stapel per Zona (Expandable List Rapi) */}
+                    {isExpanded && (
+                      <div className="px-4 pb-4 pt-2 border-t border-slate-200/70 dark:border-slate-800 bg-white/70 dark:bg-card/50 space-y-3">
+                        {unit.zonesDetail.map((z) => {
+                          const zTheme = getCapacityTheme(z.pct);
+                          return (
+                            <div
+                              key={z.id}
+                              className="rounded-lg border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-card p-3 space-y-2.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <span className={`w-2 h-2 rounded-full ${zTheme.dotClass}`} />
+                                  <span className="text-xs font-bold">{z.name}</span>
+                                  <span className="text-[11px] text-slate-400">
+                                    ({formatTon(z.stockKg)} / {formatTon(z.capKg)})
+                                  </span>
+                                </div>
+                                <span className={`text-xs font-bold ${zTheme.textClass}`}>
+                                  {z.pct.toFixed(0)}%
+                                </span>
+                              </div>
+
+                              <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                                {z.stapels.map((st) => {
+                                  const stTheme = getCapacityTheme(st.pct);
+                                  return (
+                                    <div
+                                      key={st.id}
+                                      className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                                    >
+                                      <div className="min-w-0 flex-1">
+                                        <div className="font-medium text-slate-800 dark:text-slate-100">
+                                          {st.name}
+                                        </div>
+                                        <div className="text-[11px] text-slate-400">
+                                          Komoditas: <span className="text-slate-600 dark:text-slate-300 font-medium">{st.commodity_name}</span> ·{" "}
+                                          {formatTon(st.stockKg)} / {formatTon(st.capKg)}
+                                        </div>
+                                      </div>
+
+                                      <div className="w-full sm:w-48 flex items-center gap-2.5 shrink-0">
+                                        <div className="flex-1 h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                                          <div
+                                            className={`h-full rounded-full ${stTheme.barClass}`}
+                                            style={{ width: `${st.pct}%` }}
+                                          />
+                                        </div>
+                                        <span className={`w-10 text-right font-bold text-[11px] ${stTheme.textClass}`}>
+                                          {st.pct.toFixed(0)}%
+                                        </span>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Bottom Grid: Alert Stapel, Aksi Cepat & Log Aktivitas */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
+          <div className="xl:col-span-5 bg-white dark:bg-card rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <Icon
+                  icon="solar:danger-triangle-bold-duotone"
+                  width="20"
+                  height="20"
+                  className="text-amber-500"
+                />
+                <h2 className="text-base font-bold">Alert Kapasitas Stapel</h2>
+              </div>
+              <Link
+                to="/super-admin/stapels"
+                className="text-xs font-semibold text-indigo-600 hover:underline"
+              >
+                Semua Stapel
+              </Link>
+            </div>
+
+            <div className="space-y-3">
+              {stapelAlerts.map((stp) => {
+                const sTheme = getCapacityTheme(stp.pct);
+                return (
+                  <div
+                    key={stp.id}
+                    className="p-3 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40"
+                  >
+                    <div className="flex justify-between items-center text-xs mb-1.5">
+                      <span className="font-bold truncate pr-2">{stp.name}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded border text-[10px] font-bold shrink-0 ${sTheme.badgeClass}`}
+                      >
+                        {stp.pct.toFixed(1)}% · {sTheme.label}
+                      </span>
+                    </div>
+                    <div className="w-full h-2 bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${sTheme.barClass}`}
+                        style={{ width: `${stp.pct}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between text-[11px] text-slate-400 mt-1">
+                      <span>Terisi: {formatKg(stp.stock)}</span>
+                      <span>Kapasitas: {formatKg(stp.cap)}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="xl:col-span-7 space-y-6">
+            <div className="bg-white dark:bg-card rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-500 mb-3">
+                Shortcut Operasional Gudang
+              </h2>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
+                <Link
+                  to="/super-admin/inbound-orders/add"
+                  className="p-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 transition-colors flex flex-col gap-1.5"
+                >
+                  <Icon icon="solar:import-bold-duotone" width="20" height="20" />
+                  <span className="text-xs font-bold">+ Inbound</span>
+                </Link>
+                <Link
+                  to="/super-admin/outbound-orders/add"
+                  className="p-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200/80 transition-colors flex flex-col gap-1.5"
+                >
+                  <Icon icon="solar:export-bold-duotone" width="20" height="20" />
+                  <span className="text-xs font-bold">+ Outbound</span>
+                </Link>
+                <Link
+                  to="/super-admin/stock-mutations/add"
+                  className="p-3 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 transition-colors flex flex-col gap-1.5"
+                >
+                  <Icon
+                    icon="solar:transfer-horizontal-bold-duotone"
+                    width="20"
+                    height="20"
+                  />
+                  <span className="text-xs font-bold">+ Mutasi</span>
+                </Link>
+                <Link
+                  to="/super-admin/stock-opnames/add"
+                  className="p-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200/80 transition-colors flex flex-col gap-1.5"
+                >
+                  <Icon
+                    icon="solar:clipboard-check-bold-duotone"
+                    width="20"
+                    height="20"
+                  />
+                  <span className="text-xs font-bold">+ Opname</span>
+                </Link>
+                <Link
+                  to="/super-admin/bast-documents/add"
+                  className="p-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200/80 transition-colors flex flex-col gap-1.5"
+                >
+                  <Icon
+                    icon="solar:document-text-bold-duotone"
+                    width="20"
+                    height="20"
+                  />
+                  <span className="text-xs font-bold">+ BAST</span>
+                </Link>
+              </div>
+            </div>
+
+            <div className="bg-white dark:bg-card rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-base font-bold">Aktivitas Audit Terbaru</h2>
+                <Link
+                  to="/super-admin/activity-logs"
+                  className="text-xs font-semibold text-indigo-600 hover:underline"
+                >
+                  Lihat Semua Log
+                </Link>
+              </div>
+
+              <div className="space-y-2.5">
+                {recentLogs.slice(0, 5).map((log) => (
+                  <div
+                    key={log.id}
+                    className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-700">
+                          {log.action}
+                        </span>
+                        <span className="text-xs font-semibold truncate">
+                          {log.table_name}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 truncate mt-1">
+                        Oleh: {log.actor?.name || "Sistem"}
+                      </p>
+                    </div>
+                    <span className="text-[11px] text-slate-400 shrink-0">
+                      {formatDateTime(log.created_at)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       </div>
