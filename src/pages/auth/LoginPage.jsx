@@ -99,6 +99,9 @@ export default function LoginPage() {
           )}
 
           <form onSubmit={handleLogin} className="space-y-4">
+          <div className="text-l font-bold text-center mb-7">
+            Welcome to WMS PT Petro Pacific
+          </div>
             <div>
               <div className="mb-2 block">
                 <label
