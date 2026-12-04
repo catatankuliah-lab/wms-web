@@ -89,7 +89,7 @@ const SidebarContent = [
       },
       {
         name: "Stapel",
-        icon: "solar:shelves-linear",
+        icon: "solar:layers-minimalistic-linear",
         id: uniqueId(),
         url: "/stapels",
         roles: ["SUPERADMIN"],
