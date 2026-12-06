@@ -1,3 +1,2803 @@
-export default function IndexPage() {
-  return <div className="p-6 text-lg font-semibold">Daftar Transaksi WRMS</div>;
+/* eslint-disable react-hooks/exhaustive-deps */
+/* eslint-disable react-hooks/set-state-in-effect */
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Icon } from "@iconify/react";
+import DashboardLayout from "../../../components/layout/DashboardLayout";
+import api from "../../../services/api";
+
+const ENDPOINT = "/outbound-orders";
+
+const formatDateTime = (val) => {
+  if (!val) return "-";
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return String(val);
+  return d.toLocaleString("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit"
+  });
+};
+
+const toLocalDateTimeInput = (val) => {
+  const d = val ? new Date(val) : new Date();
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(
+    d.getDate()
+  )}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const formatNumber = (val, suffix = "") => {
+  if (val === undefined || val === null || val === "") return "-";
+  const num = Number(val);
+  if (Number.isNaN(num)) return String(val);
+  return `${num.toLocaleString("id-ID", { maximumFractionDigits: 2 })}${suffix}`;
+};
+
+const pickText = (obj, keys, fallback = "") => {
+  if (!obj) return fallback;
+  for (const key of keys) {
+    const parts = key.split(".");
+    let cur = obj;
+    for (const p of parts) {
+      cur = cur?.[p];
+    }
+    if (typeof cur === "string" && cur.trim() !== "") {
+      return cur.trim();
+    }
+    if (typeof cur === "number") {
+      return String(cur);
+    }
+  }
+  return fallback;
+};
+
+const extractList = (resData) => {
+  const p = resData || {};
+  if (Array.isArray(p.data)) return p.data;
+  if (Array.isArray(p.rows)) return p.rows;
+  if (Array.isArray(p.items)) return p.items;
+  if (Array.isArray(p)) return p;
+  return [];
+};
+
+const resolveFileUrl = (rawUrl) => {
+  if (!rawUrl) return "";
+  if (/^https?:\/\//i.test(rawUrl)) return rawUrl;
+  const apiBase =
+    api.defaults?.baseURL ||
+    import.meta.env.VITE_API_BASE_URL ||
+    "http://localhost:3000";
+  const base = String(apiBase).replace(/\/api\/?$/i, "").replace(/\/$/, "");
+  const path = rawUrl.startsWith("/") ? rawUrl : `/${rawUrl}`;
+  return `${base}${path}`;
+};
+
+const escapeHtml = (str) =>
+  String(str ?? "-")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+
+const STATUS_OPTIONS = ["DRAFT", "POSTED", "CANCELLED"];
+const APPROVAL_STATUS_OPTIONS = ["PENDING", "APPROVED", "REJECTED"];
+
+const STATUS_BADGE_MAP = {
+  DRAFT:
+    "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
+  POSTED:
+    "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300",
+  CANCELLED:
+    "bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300"
+};
+
+const APPROVAL_BADGE_MAP = {
+  PENDING:
+    "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300",
+  APPROVED:
+    "bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300",
+  REJECTED:
+    "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+};
+
+function AsyncSearchableSelect({
+  label,
+  placeholder = "Pilih data...",
+  searchPlaceholder = "Ketik untuk mencari...",
+  emptyText = "Tidak ada data yang cocok.",
+  value = "",
+  selectedLabel = "",
+  onSelectOption,
+  disabled = false,
+  required = false,
+  fetchOptions,
+  getOptionLabel,
+  getOptionSubLabel
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [options, setOptions] = useState([]);
+  const [loadingOpts, setLoadingOpts] = useState(false);
+  const containerRef = useRef(null);
+  const searchInputRef = useRef(null);
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (containerRef.current && !containerRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  const runSearch = useCallback(
+    async (qText) => {
+      if (!fetchOptions) return;
+      setLoadingOpts(true);
+      try {
+        const list = await fetchOptions(qText.trim());
+        setOptions(Array.isArray(list) ? list : []);
+      } catch {
+        setOptions([]);
+      } finally {
+        setLoadingOpts(false);
+      }
+    },
+    [fetchOptions]
+  );
+
+  useEffect(() => {
+    if (!open || disabled) return;
+    const t = setTimeout(() => {
+      runSearch(query);
+    }, 200);
+    return () => clearTimeout(t);
+  }, [open, disabled, query, runSearch]);
+
+  const openDropdown = () => {
+    if (disabled) return;
+    setOpen(true);
+    setQuery("");
+    runSearch("");
+    setTimeout(() => {
+      searchInputRef.current?.focus();
+    }, 30);
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      {label && (
+        <label className="block text-xs font-medium mb-1 text-slate-700 dark:text-slate-300">
+          {label} {required && "*"}
+        </label>
+      )}
+
+      <div className="relative flex items-center">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => (open ? setOpen(false) : openDropdown())}
+          className="w-full text-left px-3 py-2 pr-14 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs sm:text-sm disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 truncate cursor-pointer"
+        >
+          {selectedLabel ? (
+            <span className="text-slate-800 dark:text-slate-100 font-medium">
+              {selectedLabel}
+            </span>
+          ) : (
+            <span className="text-slate-400">
+              {disabled ? "Pilih induk terlebih dahulu..." : placeholder}
+            </span>
+          )}
+        </button>
+
+        {value && !disabled && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectOption(null);
+              setQuery("");
+            }}
+            title="Hapus pilihan"
+            className="absolute right-8 text-slate-400 hover:text-red-500 cursor-pointer"
+          >
+            <Icon icon="solar:close-circle-linear" width="15" height="15" />
+          </button>
+        )}
+
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => (open ? setOpen(false) : openDropdown())}
+          className="absolute right-3 text-slate-400 hover:text-slate-600 cursor-pointer"
+        >
+          <Icon icon="solar:alt-arrow-down-linear" width="16" height="16" />
+        </button>
+      </div>
+
+      {open && !disabled && (
+        <div className="absolute z-40 mt-1 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-card shadow-lg overflow-hidden">
+          <div className="p-2 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60">
+            <div className="relative flex items-center">
+              <Icon
+                icon="solar:magnifer-linear"
+                width="14"
+                height="14"
+                className="absolute left-2.5 text-slate-400 pointer-events-none"
+              />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  className="absolute right-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <Icon icon="solar:close-circle-linear" width="14" height="14" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+            {loadingOpts ? (
+              <div className="px-3 py-2.5 text-xs text-slate-400">
+                Mencari data...
+              </div>
+            ) : options.length === 0 ? (
+              <div className="px-3 py-2.5 text-xs text-slate-400">
+                {emptyText}
+              </div>
+            ) : (
+              options.map((opt) => {
+                const mainText = getOptionLabel ? getOptionLabel(opt) : opt.name;
+                const subText = getOptionSubLabel
+                  ? getOptionSubLabel(opt)
+                  : opt.code;
+                const isSelected = String(opt.id) === String(value);
+
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectOption(opt);
+                      setOpen(false);
+                      setQuery("");
+                    }}
+                    className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 hover:bg-indigo-50/70 dark:hover:bg-slate-800/70 cursor-pointer ${
+                      isSelected
+                        ? "bg-indigo-50 dark:bg-indigo-950/40 font-semibold text-indigo-700 dark:text-indigo-300"
+                        : ""
+                    }`}
+                  >
+                    <span className="truncate">{mainText}</span>
+                    {subText && (
+                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                        {subText}
+                      </span>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const EMPTY_ITEM = {
+  stock_batch_id: "",
+  stock_batch_label: "",
+  stapel_id: "",
+  stapel_code: "",
+  commodity_id: "",
+  commodity_name: "",
+  packaging_type_id: "",
+  packaging_name: "",
+  qty_bags: "",
+  net_weight_kg: "",
+  remarks: ""
+};
+
+const EMPTY_FORM = {
+  doc_number: "",
+  bulog_branch_id: "",
+  bulog_branch_name: "",
+  complex_id: "",
+  complex_name: "",
+  warehouse_unit_id: "",
+  warehouse_unit_name: "",
+  counterparty_id: "",
+  counterparty_name: "",
+  vehicle_plate: "",
+  driver_name: "",
+  issued_at: toLocalDateTimeInput(),
+  notes: "",
+  status: "DRAFT",
+  approval_status: "PENDING",
+  items: [{ ...EMPTY_ITEM }]
+};
+
+const printOutboundDocument = (row) => {
+  const items = Array.isArray(row.items)
+    ? row.items
+    : Array.isArray(row.outboundItems)
+    ? row.outboundItems
+    : [];
+
+  const totalBags = items.reduce(
+    (sum, it) => sum + Number(it.qty_bags || 0),
+    0
+  );
+  const totalNet = items.reduce(
+    (sum, it) => sum + Number(it.net_weight_kg ?? it.qty_kg ?? 0),
+    0
+  );
+
+  const docNumber = pickText(row, ["doc_number", "document_number", "code"], "-");
+  const branchName = pickText(
+    row,
+    ["bulogBranch.name", "bulog_branch.name"],
+    "Perum BULOG"
+  );
+  const complexName = pickText(
+    row,
+    ["complex.name", "warehouseComplex.name", "warehouseUnit.complex.name"],
+    ""
+  );
+  const unitName = pickText(
+    row,
+    ["warehouseUnit.name", "warehouse_unit.name"],
+    "-"
+  );
+  const counterpartyName = pickText(
+    row,
+    ["counterparty.name", "receiver.name"],
+    "-"
+  );
+  const counterpartyNpwp = pickText(
+    row,
+    ["counterparty.npwp", "receiver.npwp"],
+    "-"
+  );
+  const status = String(row.status || "DRAFT").toUpperCase();
+  const approvalStatus = String(row.approval_status || "PENDING").toUpperCase();
+
+  const itemRowsHtml =
+    items.length > 0
+      ? items
+          .map(
+            (it, i) => `
+      <tr>
+        <td style="text-align:center;">${i + 1}</td>
+        <td style="font-family:monospace;font-weight:600;">${escapeHtml(
+          pickText(
+            it,
+            ["stockBatch.batch_code", "stockBatch.code", "batch_code"],
+            "-"
+          )
+        )}</td>
+        <td>${escapeHtml(
+          pickText(it, ["stapel.code", "stapel.name"], "-")
+        )}</td>
+        <td>
+          <strong>${escapeHtml(
+            pickText(it, ["commodity.name", "commodity_name"], "-")
+          )}</strong><br/>
+          <span style="font-size:10px;color:#555;">${escapeHtml(
+            pickText(it, ["packagingType.name", "packaging_name"], "-")
+          )}</span>
+        </td>
+        <td>${escapeHtml(it.remarks || "-")}</td>
+        <td style="text-align:right;">${escapeHtml(
+          formatNumber(it.qty_bags)
+        )}</td>
+        <td style="text-align:right;font-weight:700;">${escapeHtml(
+          formatNumber(it.net_weight_kg ?? it.qty_kg)
+        )}</td>
+      </tr>`
+          )
+          .join("")
+      : `
+      <tr>
+        <td colspan="7" style="text-align:center;color:#64748b;">Tidak ada rincian item barang</td>
+      </tr>`;
+
+  const html = `
+    <!DOCTYPE html>
+    <html lang="id">
+    <head>
+      <meta charset="UTF-8" />
+      <title>Outbound Order - ${escapeHtml(docNumber)}</title>
+      <style>
+        @page { size: A4 portrait; margin: 14mm; }
+        body { font-family: Arial, Helvetica, sans-serif; color: #1e293b; font-size: 11px; line-height: 1.45; margin: 0; }
+        .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; }
+        .title { font-size: 15px; font-weight: 800; letter-spacing: 0.3px; margin: 0; text-transform: uppercase; }
+        .subtitle { font-size: 11px; color: #475569; margin: 2px 0 0; }
+        .badge { display: inline-block; padding: 3px 8px; border: 1px solid #0f172a; font-weight: 700; font-size: 10px; border-radius: 4px; }
+        .meta-grid { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+        .meta-grid td { padding: 4px 6px; vertical-align: top; }
+        .meta-label { color: #64748b; width: 140px; }
+        .meta-val { font-weight: 600; }
+        table.items { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+        table.items th, table.items td { border: 1px solid #cbd5e1; padding: 6px 7px; }
+        table.items th { background: #f1f5f9; font-size: 10px; text-transform: uppercase; text-align: left; }
+        table.items tfoot td { background: #f8fafc; font-weight: 700; }
+        .notes-box { border: 1px solid #cbd5e1; background: #f8fafc; padding: 8px 10px; border-radius: 4px; margin-bottom: 22px; }
+        .sign-grid { width: 100%; border-collapse: collapse; margin-top: 16px; text-align: center; }
+        .sign-grid td { width: 33.33%; padding: 4px 8px; vertical-align: top; }
+        .sign-space { height: 62px; }
+        .sign-name { font-weight: 700; text-decoration: underline; }
+        .footer-note { margin-top: 18px; font-size: 9.5px; color: #64748b; border-top: 1px dashed #cbd5e1; padding-top: 6px; }
+      </style>
+    </head>
+    <body>
+      <div class="header">
+        <div>
+          <h1 class="title">Dokumen Pengeluaran Barang (Outbound Order)</h1>
+          <p class="subtitle">${escapeHtml(branchName)}${
+    complexName ? ` — ${escapeHtml(complexName)}` : ""
+  }</p>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-family:monospace;font-size:13px;font-weight:800;">${escapeHtml(
+            docNumber
+          )}</div>
+          <div style="margin-top:4px;">
+            <span class="badge">${escapeHtml(status)}</span>
+            <span class="badge">ACC: ${escapeHtml(approvalStatus)}</span>
+          </div>
+        </div>
+      </div>
+
+      <table class="meta-grid">
+        <tr>
+          <td class="meta-label">Unit Gudang Asal</td>
+          <td class="meta-val">: ${escapeHtml(unitName)}</td>
+          <td class="meta-label">Waktu Pengeluaran</td>
+          <td class="meta-val">: ${escapeHtml(
+            formatDateTime(row.issued_at)
+          )}</td>
+        </tr>
+        <tr>
+          <td class="meta-label">Rekanan Tujuan</td>
+          <td class="meta-val">: ${escapeHtml(counterpartyName)}</td>
+          <td class="meta-label">Nomor Polisi Armada</td>
+          <td class="meta-val" style="font-family:monospace;">: ${escapeHtml(
+            row.vehicle_plate || "-"
+          )}</td>
+        </tr>
+        <tr>
+          <td class="meta-label">NPWP Rekanan</td>
+          <td class="meta-val">: ${escapeHtml(counterpartyNpwp)}</td>
+          <td class="meta-label">Nama Pengemudi</td>
+          <td class="meta-val">: ${escapeHtml(row.driver_name || "-")}</td>
+        </tr>
+      </table>
+
+      <table class="items">
+        <thead>
+          <tr>
+            <th style="width:28px;text-align:center;">No</th>
+            <th>Kode Batch</th>
+            <th>Stapel</th>
+            <th>Komoditi &amp; Kemasan</th>
+            <th>Keterangan</th>
+            <th style="text-align:right;">Karung</th>
+            <th style="text-align:right;">Netto (kg)</th>
+          </tr>
+        </thead>
+        <tbody>${itemRowsHtml}</tbody>
+        <tfoot>
+          <tr>
+            <td colspan="5" style="text-align:right;">TOTAL KESELURUHAN</td>
+            <td style="text-align:right;">${escapeHtml(
+              formatNumber(totalBags)
+            )}</td>
+            <td style="text-align:right;">${escapeHtml(
+              formatNumber(totalNet)
+            )}</td>
+          </tr>
+        </tfoot>
+      </table>
+
+      <div class="notes-box">
+        <strong>Catatan Pengeluaran:</strong> ${escapeHtml(row.notes || "-")}<br/>
+        <strong>Catatan Persetujuan Kagud:</strong> ${escapeHtml(
+          row.approval_notes || "-"
+        )}
+      </div>
+
+      <table class="sign-grid">
+        <tr>
+          <td>Disiapkan Oleh,<br/>Petugas Gudang</td>
+          <td>Diterima Oleh,<br/>Pengemudi / Rekanan</td>
+          <td>Mengetahui &amp; Menyetujui,<br/>Kepala Gudang (Kagud)</td>
+        </tr>
+        <tr>
+          <td class="sign-space"></td>
+          <td class="sign-space"></td>
+          <td class="sign-space"></td>
+        </tr>
+        <tr>
+          <td><span class="sign-name">${escapeHtml(
+            pickText(row, ["processor.name"], "........................")
+          )}</span></td>
+          <td><span class="sign-name">${escapeHtml(
+            row.driver_name || "........................"
+          )}</span></td>
+          <td><span class="sign-name">${escapeHtml(
+            pickText(row, ["approver.name"], "........................")
+          )}</span></td>
+        </tr>
+      </table>
+
+      <div class="footer-note">
+        Dicetak dari Sistem Manajemen Pergudangan (WRMS) pada ${escapeHtml(
+          formatDateTime(new Date())
+        )} • Unggah kembali dokumen bertanda tangan Kagud untuk mengubah status ACC menjadi APPROVED.
+      </div>
+    </body>
+    </html>
+  `;
+
+  const printWin = window.open("", "_blank", "width=900,height=700");
+  if (!printWin) return;
+  printWin.document.open();
+  printWin.document.write(html);
+  printWin.document.close();
+  printWin.focus();
+  setTimeout(() => {
+    printWin.print();
+  }, 250);
+};
+
+export default function OutboundOrderIndexPage() {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  // Server-Side DataTable State
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(20);
+  const [totalItems, setTotalItems] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+
+  const [searchInput, setSearchInput] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [approvalFilter, setApprovalFilter] = useState("ALL");
+  const [unitFilterId, setUnitFilterId] = useState("");
+  const [unitFilterName, setUnitFilterName] = useState("");
+  const [counterpartyFilterId, setCounterpartyFilterId] = useState("");
+  const [counterpartyFilterName, setCounterpartyFilterName] = useState("");
+
+  // Modal Detail State
+  const [detailRow, setDetailRow] = useState(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+
+  // Modal Form & Konfirmasi Hapus State
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [submitting, setSubmitting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  // State Download, Upload TTD Kagud (Approve), & Posting Stok
+  const [printingId, setPrintingId] = useState(null);
+  const [approveTarget, setApproveTarget] = useState(null);
+  const [signedFile, setSignedFile] = useState(null);
+  const [approvalNotes, setApprovalNotes] = useState("");
+  const [uploadingApproval, setUploadingApproval] = useState(false);
+  const [postingId, setPostingId] = useState(null);
+
+  const [feedback, setFeedback] = useState({ type: "", message: "" });
+
+  useEffect(() => {
+    if (!feedback.message) return;
+    const timer = setTimeout(() => {
+      setFeedback({ type: "", message: "" });
+    }, 4500);
+    return () => clearTimeout(timer);
+  }, [feedback.message]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setPage(1);
+      setSearchQuery(searchInput.trim());
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
+
+  const fetchOutboundOrders = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      const params = { page, limit };
+      if (searchQuery) params.search = searchQuery;
+      if (statusFilter !== "ALL") params.status = statusFilter;
+      if (approvalFilter !== "ALL") params.approval_status = approvalFilter;
+      if (unitFilterId) params.warehouse_unit_id = unitFilterId;
+      if (counterpartyFilterId) params.counterparty_id = counterpartyFilterId;
+
+      const res = await api.get(ENDPOINT, { params });
+      const payload = res.data || {};
+      const meta = payload.meta || payload.pagination || {};
+      const list = extractList(payload);
+
+      const total = Number(
+        payload.totalData ??
+          payload.total ??
+          meta.totalData ??
+          meta.total ??
+          list.length
+      );
+
+      const pages = Number(
+        payload.totalPages ??
+          meta.totalPages ??
+          (Math.ceil(total / limit) || 1)
+      );
+
+      setRows(list);
+      setTotalItems(total);
+      setTotalPages(Math.max(1, pages));
+    } catch (err) {
+      setRows([]);
+      setTotalItems(0);
+      setTotalPages(1);
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          "Gagal memuat data Outbound Order dari server."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [
+    page,
+    limit,
+    searchQuery,
+    statusFilter,
+    approvalFilter,
+    unitFilterId,
+    counterpartyFilterId
+  ]);
+
+  useEffect(() => {
+    fetchOutboundOrders();
+  }, [fetchOutboundOrders]);
+
+  const openDetailModal = async (row) => {
+    setDetailRow(row);
+    setLoadingDetail(true);
+    try {
+      const res = await api.get(`${ENDPOINT}/${row.id}`);
+      const detailData = res.data?.data || res.data || {};
+      setDetailRow((prev) => (prev ? { ...prev, ...detailData } : detailData));
+    } catch {
+      // Tetap tampilkan data baris awal jika fetch detail gagal
+    } finally {
+      setLoadingDetail(false);
+    }
+  };
+
+  // Fetchers untuk AsyncSearchableSelect
+  const fetchBulogBranches = useCallback(async (q) => {
+    const params = { page: 1, limit: 100 };
+    if (q) params.search = q;
+    const res = await api.get("/bulog-branches", { params });
+    return extractList(res?.data);
+  }, []);
+
+  const fetchWarehouseComplexes = useCallback(async (q) => {
+    const params = { page: 1, limit: 100 };
+    if (q) params.search = q;
+    const res = await api.get("/warehouse-complexes", { params });
+    return extractList(res?.data);
+  }, []);
+
+  const fetchWarehouseUnits = useCallback(
+    async (q) => {
+      const params = { page: 1, limit: 100 };
+      if (q) params.search = q;
+      if (form.complex_id) params.complex_id = form.complex_id;
+      const res = await api.get("/warehouse-units", { params });
+      return extractList(res?.data);
+    },
+    [form.complex_id]
+  );
+
+  const fetchFilterWarehouseUnits = useCallback(async (q) => {
+    const params = { page: 1, limit: 100 };
+    if (q) params.search = q;
+    const res = await api.get("/warehouse-units", { params });
+    return extractList(res?.data);
+  }, []);
+
+  const fetchCounterparties = useCallback(async (q) => {
+    const params = { page: 1, limit: 100 };
+    if (q) params.search = q;
+    const res = await api.get("/counterparties", { params });
+    return extractList(res?.data);
+  }, []);
+
+  const fetchStapels = useCallback(async (q) => {
+    const params = { page: 1, limit: 100 };
+    if (q) params.search = q;
+    const res = await api.get("/stapels", { params });
+    return extractList(res?.data);
+  }, []);
+
+  const createBatchFetcher = useCallback(
+    (stapelId) => async (q) => {
+      const params = { page: 1, limit: 100 };
+      if (q) params.search = q;
+      if (stapelId) params.stapel_id = stapelId;
+      const res = await api.get("/stock-batches", { params });
+      return extractList(res?.data);
+    },
+    []
+  );
+
+  const fetchCommodities = useCallback(async (q) => {
+    const params = { page: 1, limit: 100 };
+    if (q) params.search = q;
+    const res = await api.get("/commodities", { params });
+    return extractList(res?.data);
+  }, []);
+
+  const fetchPackagingTypes = useCallback(async (q) => {
+    const params = { page: 1, limit: 100 };
+    if (q) params.search = q;
+    const res = await api.get("/packaging-types", { params });
+    return extractList(res?.data);
+  }, []);
+
+  const resolveDocNumber = (row) =>
+    pickText(row, ["doc_number", "document_number", "code"], "-");
+
+  const resolveBranchLabel = (row) =>
+    pickText(
+      row,
+      ["bulogBranch.name", "bulog_branch.name", "branch_name"],
+      "-"
+    );
+
+  const resolveComplexLabel = (row) =>
+    pickText(
+      row,
+      [
+        "complex.name",
+        "warehouseComplex.name",
+        "warehouseUnit.complex.name",
+        "complex_name"
+      ],
+      "-"
+    );
+
+  const resolveUnitLabel = (row) =>
+    pickText(
+      row,
+      ["warehouseUnit.name", "warehouse_unit.name", "unit_name"],
+      "-"
+    );
+
+  const resolveCounterpartyLabel = (row) =>
+    pickText(
+      row,
+      ["counterparty.name", "receiver.name", "counterparty_name"],
+      "-"
+    );
+
+  const resolveSignedDocUrl = (row) =>
+    resolveFileUrl(
+      pickText(
+        row,
+        [
+          "approved_doc_url",
+          "signed_document_url",
+          "approval_document_url",
+          "document_url"
+        ],
+        ""
+      )
+    );
+
+  const resolveItems = (row) => {
+    if (Array.isArray(row?.items)) return row.items;
+    if (Array.isArray(row?.outboundItems)) return row.outboundItems;
+    if (Array.isArray(row?.outbound_items)) return row.outbound_items;
+    return [];
+  };
+
+  const resolveItemWeightKg = (it) =>
+    Number(it?.net_weight_kg ?? it?.qty_kg ?? 0) || 0;
+
+  const resolveTotalWeightKg = (row) => {
+    const items = resolveItems(row);
+    if (items.length > 0) {
+      return items.reduce((acc, it) => acc + resolveItemWeightKg(it), 0);
+    }
+    return Number(row?.total_net_weight_kg ?? row?.total_qty_kg ?? 0) || 0;
+  };
+
+  const resolveTotalQtyBags = (row) => {
+    const items = resolveItems(row);
+    if (items.length > 0) {
+      return items.reduce((acc, it) => acc + (Number(it.qty_bags) || 0), 0);
+    }
+    return Number(row?.total_qty_bags ?? 0) || 0;
+  };
+
+  // Download / Cetak Dokumen Outbound Format A4 (seperti printInboundDocument)
+  const handleDownloadApprovalDoc = async (row, e) => {
+    e?.stopPropagation();
+    if (!row) return;
+    setPrintingId(row.id);
+
+    try {
+      let fullOrder = row;
+      try {
+        const res = await api.get(`${ENDPOINT}/${row.id}`);
+        fullOrder = { ...row, ...(res.data?.data || res.data || {}) };
+      } catch {
+        // Fallback memakai data row yang ada di tabel
+      }
+
+      printOutboundDocument(fullOrder);
+    } finally {
+      setPrintingId(null);
+    }
+  };
+
+  // Buka Modal Upload Dokumen TTD Kagud
+  const openApproveUploadModal = (row, e) => {
+    e?.stopPropagation();
+    setApproveTarget(row);
+    setSignedFile(null);
+    setApprovalNotes("");
+  };
+
+  // Submit File TTD Kagud -> field Multer = document_file & approval_status = APPROVED
+  const handleConfirmUploadApproval = async (e) => {
+    e.preventDefault();
+    if (!approveTarget) return;
+
+    if (!signedFile) {
+      setFeedback({
+        type: "error",
+        message:
+          "Pilih file dokumen (PDF/JPG/PNG) yang sudah ditandatangani Kagud."
+      });
+      return;
+    }
+
+    const docNo = resolveDocNumber(approveTarget);
+    setUploadingApproval(true);
+    setFeedback({ type: "", message: "" });
+
+    try {
+      const formData = new FormData();
+      formData.append("document_file", signedFile);
+      formData.append("approval_status", "APPROVED");
+      if (approvalNotes.trim()) {
+        formData.append("approval_notes", approvalNotes.trim());
+      }
+
+      await api.post(`${ENDPOINT}/${approveTarget.id}/approve`, formData);
+
+      setFeedback({
+        type: "success",
+        message: `Dokumen TTD Kagud terunggah. Approval "${docNo}" berubah menjadi APPROVED.`
+      });
+      setApproveTarget(null);
+      setSignedFile(null);
+      setApprovalNotes("");
+      if (detailRow?.id === approveTarget.id) {
+        setDetailRow(null);
+      }
+      await fetchOutboundOrders();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err.response?.data?.message ||
+          err.message ||
+          "Gagal mengunggah dokumen TTD Kagud."
+      });
+    } finally {
+      setUploadingApproval(false);
+    }
+  };
+
+  // Posting Stok ke Batch, Stapel, & Unit Gudang (POST /:id/post)
+  const handlePostOrder = async (row, e) => {
+    e?.stopPropagation();
+    if (!row) return;
+    const docNo = resolveDocNumber(row);
+    setPostingId(row.id);
+    setFeedback({ type: "", message: "" });
+
+    try {
+      await api.post(`${ENDPOINT}/${row.id}/post`, {});
+      setFeedback({
+        type: "success",
+        message: `Outbound Order "${docNo}" berhasil di-POSTED dan stok telah diperbarui.`
+      });
+      if (detailRow?.id === row.id) {
+        setDetailRow(null);
+      }
+      await fetchOutboundOrders();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err.response?.data?.message ||
+          err.message ||
+          "Gagal memposting stok Outbound Order."
+      });
+    } finally {
+      setPostingId(null);
+    }
+  };
+
+  const pageSummary = useMemo(() => {
+    let totalKg = 0;
+    let totalBags = 0;
+    let pendingCount = 0;
+
+    for (const r of rows) {
+      totalKg += resolveTotalWeightKg(r);
+      totalBags += resolveTotalQtyBags(r);
+      if (String(r.approval_status || "PENDING").toUpperCase() === "PENDING") {
+        pendingCount += 1;
+      }
+    }
+
+    return { totalKg, totalBags, pendingCount };
+  }, [rows]);
+
+  const formItemsSummary = useMemo(() => {
+    const items = Array.isArray(form.items) ? form.items : [];
+    let totalKg = 0;
+    let totalBags = 0;
+    for (const it of items) {
+      totalKg += Number(it.net_weight_kg) || 0;
+      totalBags += Number(it.qty_bags) || 0;
+    }
+    return { totalKg, totalBags };
+  }, [form.items]);
+
+  const openAddModal = () => {
+    setEditingId(null);
+    setForm({
+      ...EMPTY_FORM,
+      issued_at: toLocalDateTimeInput(),
+      warehouse_unit_id: unitFilterId || "",
+      warehouse_unit_name: unitFilterName || "",
+      counterparty_id: counterpartyFilterId || "",
+      counterparty_name: counterpartyFilterName || "",
+      items: [{ ...EMPTY_ITEM }]
+    });
+    setFeedback({ type: "", message: "" });
+    setFormOpen(true);
+  };
+
+  const openEditModal = (row, e) => {
+    e?.stopPropagation();
+    setEditingId(row.id);
+
+    const rawItems = resolveItems(row);
+    const mappedItems =
+      rawItems.length > 0
+        ? rawItems.map((it) => ({
+            stock_batch_id: pickText(
+              it,
+              ["stock_batch_id", "stockBatch.id"],
+              ""
+            ),
+            stock_batch_label: pickText(
+              it,
+              ["stockBatch.batch_code", "stockBatch.code", "batch_code"],
+              ""
+            ),
+            stapel_id: pickText(it, ["stapel_id", "stapel.id"], ""),
+            stapel_code: pickText(it, ["stapel.code", "stapel.name"], ""),
+            commodity_id: pickText(it, ["commodity_id", "commodity.id"], ""),
+            commodity_name: pickText(
+              it,
+              ["commodity.name", "commodity_name"],
+              ""
+            ),
+            packaging_type_id: pickText(
+              it,
+              ["packaging_type_id", "packagingType.id"],
+              ""
+            ),
+            packaging_name: pickText(
+              it,
+              ["packagingType.name", "packaging_name"],
+              ""
+            ),
+            qty_bags:
+              it.qty_bags !== undefined && it.qty_bags !== null
+                ? String(it.qty_bags)
+                : "",
+            net_weight_kg:
+              resolveItemWeightKg(it) > 0 ? String(resolveItemWeightKg(it)) : "",
+            remarks: pickText(it, ["remarks"], "")
+          }))
+        : [{ ...EMPTY_ITEM }];
+
+    setForm({
+      doc_number: pickText(row, ["doc_number"], ""),
+      bulog_branch_id: pickText(
+        row,
+        ["bulog_branch_id", "bulogBranch.id"],
+        ""
+      ),
+      bulog_branch_name:
+        resolveBranchLabel(row) === "-" ? "" : resolveBranchLabel(row),
+      complex_id: pickText(
+        row,
+        ["complex_id", "complex.id", "warehouseComplex.id"],
+        ""
+      ),
+      complex_name:
+        resolveComplexLabel(row) === "-" ? "" : resolveComplexLabel(row),
+      warehouse_unit_id: pickText(
+        row,
+        ["warehouse_unit_id", "warehouseUnit.id"],
+        ""
+      ),
+      warehouse_unit_name:
+        resolveUnitLabel(row) === "-" ? "" : resolveUnitLabel(row),
+      counterparty_id: pickText(
+        row,
+        ["counterparty_id", "counterparty.id"],
+        ""
+      ),
+      counterparty_name:
+        resolveCounterpartyLabel(row) === "-"
+          ? ""
+          : resolveCounterpartyLabel(row),
+      vehicle_plate: pickText(row, ["vehicle_plate"], ""),
+      driver_name: pickText(row, ["driver_name"], ""),
+      issued_at: toLocalDateTimeInput(row.issued_at),
+      notes: pickText(row, ["notes"], ""),
+      status: String(row.status || "DRAFT").toUpperCase(),
+      approval_status: String(row.approval_status || "PENDING").toUpperCase(),
+      items: mappedItems
+    });
+    setFeedback({ type: "", message: "" });
+    setFormOpen(true);
+  };
+
+  const handleItemChange = (index, patch) => {
+    setForm((prev) => {
+      const nextItems = prev.items.map((it, idx) =>
+        idx === index ? { ...it, ...patch } : it
+      );
+      return { ...prev, items: nextItems };
+    });
+  };
+
+  const addFormItem = () => {
+    setForm((prev) => ({
+      ...prev,
+      items: [...prev.items, { ...EMPTY_ITEM }]
+    }));
+  };
+
+  const removeFormItem = (index) => {
+    setForm((prev) => {
+      if (prev.items.length <= 1) return prev;
+      return {
+        ...prev,
+        items: prev.items.filter((_, idx) => idx !== index)
+      };
+    });
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setFeedback({ type: "", message: "" });
+
+    const cleanDocNumber = form.doc_number.trim();
+    if (!cleanDocNumber) {
+      setFeedback({
+        type: "error",
+        message: "Nomor DO / Dokumen Pengeluaran (doc_number) wajib diisi."
+      });
+      return;
+    }
+    if (!form.bulog_branch_id) {
+      setFeedback({
+        type: "error",
+        message: "Kancab BULOG (bulog_branch_id) wajib dipilih."
+      });
+      return;
+    }
+    if (!form.complex_id) {
+      setFeedback({
+        type: "error",
+        message: "Kompleks asal (complex_id) wajib dipilih."
+      });
+      return;
+    }
+    if (!form.warehouse_unit_id) {
+      setFeedback({
+        type: "error",
+        message: "Unit gudang asal (warehouse_unit_id) wajib dipilih."
+      });
+      return;
+    }
+    if (!form.counterparty_id) {
+      setFeedback({
+        type: "error",
+        message: "Rekanan penerima (counterparty_id) wajib dipilih."
+      });
+      return;
+    }
+    if (!form.vehicle_plate.trim()) {
+      setFeedback({
+        type: "error",
+        message: "No. Polisi Armada (vehicle_plate) wajib diisi."
+      });
+      return;
+    }
+    if (!form.driver_name.trim()) {
+      setFeedback({
+        type: "error",
+        message: "Nama Pengemudi (driver_name) wajib diisi."
+      });
+      return;
+    }
+    if (!form.issued_at) {
+      setFeedback({
+        type: "error",
+        message: "Waktu pengeluaran (issued_at) wajib diisi."
+      });
+      return;
+    }
+
+    const validItems = [];
+    for (let i = 0; i < form.items.length; i += 1) {
+      const it = form.items[i];
+      if (!it.stapel_id) {
+        setFeedback({
+          type: "error",
+          message: `Item ke-${i + 1}: Stapel asal (stapel_id) wajib dipilih.`
+        });
+        return;
+      }
+      if (!it.commodity_id) {
+        setFeedback({
+          type: "error",
+          message: `Item ke-${i + 1}: Komoditas (commodity_id) wajib dipilih.`
+        });
+        return;
+      }
+      if (!it.packaging_type_id) {
+        setFeedback({
+          type: "error",
+          message: `Item ke-${i + 1}: Kemasan (packaging_type_id) wajib dipilih.`
+        });
+        return;
+      }
+      if (it.qty_bags === "" || Number(it.qty_bags) <= 0) {
+        setFeedback({
+          type: "error",
+          message: `Item ke-${i + 1}: Jumlah karung (qty_bags) wajib lebih dari 0.`
+        });
+        return;
+      }
+      if (it.net_weight_kg === "" || Number(it.net_weight_kg) <= 0) {
+        setFeedback({
+          type: "error",
+          message: `Item ke-${i + 1}: Berat netto kg (net_weight_kg) wajib lebih dari 0.`
+        });
+        return;
+      }
+
+      validItems.push({
+        ...(it.stock_batch_id ? { stock_batch_id: it.stock_batch_id } : {}),
+        stapel_id: it.stapel_id,
+        commodity_id: it.commodity_id,
+        packaging_type_id: it.packaging_type_id,
+        qty_bags: Number(it.qty_bags),
+        net_weight_kg: Number(it.net_weight_kg),
+        remarks: it.remarks.trim() || null
+      });
+    }
+
+    setSubmitting(true);
+    const issuedIso = new Date(form.issued_at).toISOString();
+    const actorId = localStorage.getItem("user_id") || undefined;
+
+    const payload = {
+      doc_number: cleanDocNumber,
+      bulog_branch_id: form.bulog_branch_id,
+      complex_id: form.complex_id,
+      warehouse_unit_id: form.warehouse_unit_id,
+      counterparty_id: form.counterparty_id,
+      vehicle_plate: form.vehicle_plate.trim().toUpperCase(),
+      driver_name: form.driver_name.trim(),
+      issued_at: issuedIso,
+      notes: form.notes.trim() || null,
+      ...(actorId ? { processed_by: actorId, processed_at: issuedIso } : {}),
+      items: validItems
+    };
+
+    try {
+      if (editingId) {
+        await api.put(`${ENDPOINT}/${editingId}`, payload);
+        setFeedback({
+          type: "success",
+          message: `Outbound Order "${cleanDocNumber}" berhasil diubah.`
+        });
+      } else {
+        await api.post(ENDPOINT, payload);
+        setFeedback({
+          type: "success",
+          message: `Outbound Order "${cleanDocNumber}" berhasil dibuat. Unduh dokumen untuk TTD Kagud.`
+        });
+      }
+      setFormOpen(false);
+      await fetchOutboundOrders();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err.response?.data?.message ||
+          err.message ||
+          "Gagal menyimpan data Outbound Order."
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openDeleteConfirm = (row, e) => {
+    e?.stopPropagation();
+    setDeleteTarget(row);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    const label = resolveDocNumber(deleteTarget);
+
+    setDeleting(true);
+    setFeedback({ type: "", message: "" });
+    try {
+      await api.delete(`${ENDPOINT}/${deleteTarget.id}`);
+      setFeedback({
+        type: "success",
+        message: `Outbound Order "${label}" berhasil dihapus.`
+      });
+      if (detailRow?.id === deleteTarget.id) setDetailRow(null);
+      setDeleteTarget(null);
+      await fetchOutboundOrders();
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        message:
+          err.response?.data?.message ||
+          err.message ||
+          "Gagal menghapus data Outbound Order."
+      });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const startIndex = totalItems === 0 ? 0 : (page - 1) * limit + 1;
+  const endIndex = Math.min(page * limit, totalItems);
+  const detailItems = resolveItems(detailRow);
+  const detailSignedDocUrl = resolveSignedDocUrl(detailRow);
+
+  return (
+    <DashboardLayout>
+      <div className="space-y-6">
+        {/* Floating Toast Notifikasi */}
+        {feedback.message && (
+          <div className="fixed top-5 right-5 z-[60] max-w-sm w-full pointer-events-auto">
+            <div
+              className={`flex items-start gap-3 p-4 rounded-xl shadow-lg border text-xs sm:text-sm ${
+                feedback.type === "error"
+                  ? "bg-red-50 border-red-200 text-red-800 dark:bg-red-950/95 dark:border-red-800 dark:text-red-200"
+                  : "bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/95 dark:border-emerald-800 dark:text-emerald-200"
+              }`}
+            >
+              <Icon
+                icon={
+                  feedback.type === "error"
+                    ? "solar:close-circle-bold"
+                    : "solar:check-circle-bold"
+                }
+                width="20"
+                height="20"
+                className="shrink-0 mt-0.5"
+              />
+              <div className="flex-1 font-medium leading-snug">
+                {feedback.message}
+              </div>
+              <button
+                type="button"
+                onClick={() => setFeedback({ type: "", message: "" })}
+                className="opacity-70 hover:opacity-100 cursor-pointer"
+              >
+                <Icon icon="solar:close-circle-linear" width="18" height="18" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h1 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-white">
+              Outbound Orders
+            </h1>
+            <p className="text-xs md:text-sm text-slate-500 mt-0.5">
+              Buat dokumen pengeluaran barang, cetak/unduh formulir untuk TTD Kepala Gudang (Kagud), lalu unggah kembali untuk approval.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={fetchOutboundOrders}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs md:text-sm font-medium bg-white dark:bg-card border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-900 cursor-pointer"
+            >
+              <Icon
+                icon="solar:refresh-linear"
+                width="16"
+                height="16"
+                className={loading ? "animate-spin" : ""}
+              />
+              Refresh
+            </button>
+
+            <button
+              type="button"
+              onClick={openAddModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
+            >
+              <Icon icon="solar:add-circle-linear" width="17" height="17" />
+              Buat Outbound Order
+            </button>
+          </div>
+        </div>
+
+        {error && (
+          <div className="bg-red-50 border-l-4 border-red-500 text-red-700 p-4 rounded-xl text-sm">
+            {error}
+          </div>
+        )}
+
+        {/* Ringkasan */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="bg-white dark:bg-card rounded-xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+            <div className="text-xs text-slate-500">Total Outbound Order</div>
+            <div className="text-2xl font-bold mt-1">
+              {totalItems.toLocaleString("id-ID")}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              {pageSummary.pendingCount.toLocaleString("id-ID")} menunggu approval Kagud (PENDING)
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-card rounded-xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+            <div className="text-xs text-slate-500">
+              Total Berat Netto (Halaman Ini)
+            </div>
+            <div className="text-2xl font-bold text-indigo-600 mt-1 font-mono">
+              {pageSummary.totalKg.toLocaleString("id-ID")} kg
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              {pageSummary.totalBags.toLocaleString("id-ID")} kemasan
+            </div>
+          </div>
+
+          <div className="bg-white dark:bg-card rounded-xl p-4 border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+            <div className="text-xs text-slate-500">Filter Approval</div>
+            <div className="text-2xl font-bold text-emerald-600 mt-1">
+              {approvalFilter === "ALL" ? "SEMUA" : approvalFilter}
+            </div>
+            <div className="text-[11px] text-slate-400 mt-0.5">
+              Status: {statusFilter === "ALL" ? "SEMUA" : statusFilter}
+            </div>
+          </div>
+        </div>
+
+        {/* Kontainer Tabel Utama */}
+        <div className="bg-white dark:bg-card rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
+          <div className="p-4 border-b border-slate-200/80 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="inline-flex flex-wrap rounded-lg border border-slate-200 dark:border-slate-800 p-0.5 bg-slate-50 dark:bg-slate-900 text-xs">
+                {[
+                  { key: "ALL", label: "Semua Status" },
+                  ...STATUS_OPTIONS.map((st) => ({ key: st, label: st }))
+                ].map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter(tab.key);
+                      setPage(1);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
+                      statusFilter === tab.key
+                        ? "bg-white dark:bg-card text-indigo-600 dark:text-indigo-400 shadow-2xs font-semibold"
+                        : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="inline-flex flex-wrap rounded-lg border border-slate-200 dark:border-slate-800 p-0.5 bg-slate-50 dark:bg-slate-900 text-xs">
+                {[
+                  { key: "ALL", label: "Semua Approval" },
+                  ...APPROVAL_STATUS_OPTIONS.map((ap) => ({
+                    key: ap,
+                    label: ap
+                  }))
+                ].map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => {
+                      setApprovalFilter(tab.key);
+                      setPage(1);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
+                      approvalFilter === tab.key
+                        ? "bg-white dark:bg-card text-sky-600 dark:text-sky-400 shadow-2xs font-semibold"
+                        : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="w-48">
+                <AsyncSearchableSelect
+                  placeholder="Filter Unit Gudang..."
+                  searchPlaceholder="Cari unit..."
+                  emptyText="Unit tidak ditemukan."
+                  value={unitFilterId}
+                  selectedLabel={unitFilterName}
+                  fetchOptions={fetchFilterWarehouseUnits}
+                  onSelectOption={(opt) => {
+                    setUnitFilterId(opt ? String(opt.id) : "");
+                    setUnitFilterName(opt ? opt.name || opt.code || "" : "");
+                    setPage(1);
+                  }}
+                  getOptionLabel={(opt) => opt.name}
+                  getOptionSubLabel={(opt) => opt.code}
+                />
+              </div>
+
+              <div className="w-48">
+                <AsyncSearchableSelect
+                  placeholder="Filter Rekanan..."
+                  searchPlaceholder="Cari rekanan..."
+                  emptyText="Rekanan tidak ditemukan."
+                  value={counterpartyFilterId}
+                  selectedLabel={counterpartyFilterName}
+                  fetchOptions={fetchCounterparties}
+                  onSelectOption={(opt) => {
+                    setCounterpartyFilterId(opt ? String(opt.id) : "");
+                    setCounterpartyFilterName(
+                      opt ? opt.name || opt.code || "" : ""
+                    );
+                    setPage(1);
+                  }}
+                  getOptionLabel={(opt) => opt.name}
+                  getOptionSubLabel={(opt) => opt.code}
+                />
+              </div>
+
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+                <span>Tampil:</span>
+                <div className="relative inline-flex items-center">
+                  <select
+                    value={limit}
+                    onChange={(e) => {
+                      setLimit(Number(e.target.value));
+                      setPage(1);
+                    }}
+                    className="appearance-none pl-2.5 pr-8 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-medium focus:outline-none"
+                  >
+                    {[10, 20, 50, 100].map((size) => (
+                      <option key={size} value={size}>
+                        {size}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon
+                    icon="solar:alt-arrow-down-linear"
+                    width="14"
+                    height="14"
+                    className="pointer-events-none absolute right-2.5 text-slate-400"
+                  />
+                </div>
+              </label>
+            </div>
+
+            <div className="w-full lg:w-64">
+              <input
+                type="text"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Cari no. DO, nopol, atau sopir..."
+                className="w-full px-3.5 py-2 rounded-lg text-xs border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+              />
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="py-14 text-center text-sm text-slate-400">
+              Memuat data Outbound Order...
+            </div>
+          ) : rows.length === 0 ? (
+            <div className="py-14 text-center text-sm text-slate-400">
+              Belum ada data Outbound Order. Klik &ldquo;Buat Outbound Order&rdquo; untuk membuat data baru.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40 text-[11px] uppercase text-slate-500">
+                    <th className="py-3 px-4 w-12">#</th>
+                    <th className="py-3 px-4">No. Dokumen (DO)</th>
+                    <th className="py-3 px-4">Kompleks &amp; Unit</th>
+                    <th className="py-3 px-4">Rekanan &amp; Armada</th>
+                    <th className="py-3 px-4">Waktu Keluar</th>
+                    <th className="py-3 px-4">Kuantitas</th>
+                    <th className="py-3 px-4">Dokumen TTD Kagud</th>
+                    <th className="py-3 px-4">Status / Approval</th>
+                    <th className="py-3 px-4 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                  {rows.map((row, idx) => {
+                    const docNo = resolveDocNumber(row);
+                    const status = String(row.status || "DRAFT").toUpperCase();
+                    const approvalStatus = String(
+                      row.approval_status || "PENDING"
+                    ).toUpperCase();
+                    const rowNumber = (page - 1) * limit + idx + 1;
+                    const totalKg = resolveTotalWeightKg(row);
+                    const totalBags = resolveTotalQtyBags(row);
+                    const signedUrl = resolveSignedDocUrl(row);
+
+                    return (
+                      <tr
+                        key={row.id || docNo || rowNumber}
+                        onClick={() => openDetailModal(row)}
+                        className="hover:bg-indigo-50/40 dark:hover:bg-slate-900/40 transition-colors cursor-pointer"
+                      >
+                        <td className="py-3.5 px-4 text-xs text-slate-400">
+                          {rowNumber}
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <div className="font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                            {docNo}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {resolveBranchLabel(row)}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-xs whitespace-nowrap">
+                          <div className="font-medium text-slate-800 dark:text-slate-100">
+                            {resolveUnitLabel(row)}
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {resolveComplexLabel(row)}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-xs font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                          <div>{resolveCounterpartyLabel(row)}</div>
+                          <div className="text-[10px] font-mono text-slate-400">
+                            {pickText(row, ["vehicle_plate"], "-")} •{" "}
+                            {pickText(row, ["driver_name"], "-")}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 font-mono text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          {formatDateTime(row.issued_at)}
+                        </td>
+                        <td className="py-3.5 px-4 font-mono text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                          <div>{formatNumber(totalKg, " kg")}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {formatNumber(totalBags, " karung")}
+                          </div>
+                        </td>
+                        <td
+                          onClick={(e) => e.stopPropagation()}
+                          className="py-3.5 px-4 whitespace-nowrap"
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={printingId === row.id}
+                              onClick={(e) => handleDownloadApprovalDoc(row, e)}
+                              title="Cetak / Simpan PDF formulir untuk ditandatangani Kagud"
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                            >
+                              <Icon
+                                icon="solar:printer-linear"
+                                width="14"
+                                height="14"
+                              />
+                              {printingId === row.id ? "..." : "Cetak / PDF"}
+                            </button>
+
+                            {approvalStatus === "PENDING" &&
+                            status !== "CANCELLED" ? (
+                              <button
+                                type="button"
+                                onClick={(e) => openApproveUploadModal(row, e)}
+                                title="Upload dokumen bertanda tangan Kagud untuk mengubah approval_status menjadi APPROVED"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 cursor-pointer"
+                              >
+                                <Icon
+                                  icon="solar:upload-minimalistic-linear"
+                                  width="14"
+                                  height="14"
+                                />
+                                Upload TTD
+                              </button>
+                            ) : signedUrl ? (
+                              <a
+                                href={signedUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/50 dark:text-emerald-300"
+                              >
+                                <Icon
+                                  icon="solar:document-check-linear"
+                                  width="14"
+                                  height="14"
+                                />
+                                File TTD
+                              </a>
+                            ) : null}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 whitespace-nowrap">
+                          <div className="flex flex-col gap-1">
+                            <span
+                              className={`inline-block w-fit px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                                STATUS_BADGE_MAP[status] ||
+                                "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              {status}
+                            </span>
+                            <span
+                              className={`inline-block w-fit px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                                APPROVAL_BADGE_MAP[approvalStatus] ||
+                                "bg-amber-100 text-amber-700"
+                              }`}
+                            >
+                              {approvalStatus}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                          {approvalStatus === "APPROVED" &&
+                            status === "DRAFT" && (
+                              <button
+                                type="button"
+                                disabled={postingId === row.id}
+                                onClick={(e) => handlePostOrder(row, e)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                              >
+                                <Icon
+                                  icon="solar:check-read-linear"
+                                  width="14"
+                                  height="14"
+                                />
+                                {postingId === row.id ? "..." : "Posting"}
+                              </button>
+                            )}
+
+                          {status === "DRAFT" && (
+                            <button
+                              type="button"
+                              onClick={(e) => openEditModal(row, e)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
+                            >
+                              <Icon
+                                icon="solar:pen-linear"
+                                width="14"
+                                height="14"
+                              />
+                              Edit
+                            </button>
+                          )}
+
+                          {status !== "POSTED" && (
+                            <button
+                              type="button"
+                              onClick={(e) => openDeleteConfirm(row, e)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
+                            >
+                              <Icon
+                                icon="solar:trash-bin-trash-linear"
+                                width="14"
+                                height="14"
+                              />
+                              Hapus
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Footer Pagination */}
+          <div className="p-4 border-t border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-slate-500">
+            <div>
+              Menampilkan{" "}
+              <strong className="text-slate-800 dark:text-slate-200">
+                {startIndex.toLocaleString("id-ID")}
+              </strong>{" "}
+              –{" "}
+              <strong className="text-slate-800 dark:text-slate-200">
+                {endIndex.toLocaleString("id-ID")}
+              </strong>{" "}
+              dari{" "}
+              <strong className="text-slate-800 dark:text-slate-200">
+                {totalItems.toLocaleString("id-ID")}
+              </strong>{" "}
+              data
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={page <= 1 || loading}
+                onClick={() => setPage(1)}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Awal
+              </button>
+              <button
+                type="button"
+                disabled={page <= 1 || loading}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Sebelumnya
+              </button>
+              <span className="px-3 py-1.5 font-semibold text-slate-700 dark:text-slate-200">
+                Hal {page} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={page >= totalPages || loading}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Berikutnya
+              </button>
+              <button
+                type="button"
+                disabled={page >= totalPages || loading}
+                onClick={() => setPage(totalPages)}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Akhir
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Modal Upload Dokumen TTD Kagud -> approval_status APPROVED */}
+        {approveTarget && (
+          <div
+            onClick={() => !uploadingApproval && setApproveTarget(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-card rounded-2xl border border-slate-200 dark:border-slate-800 w-full max-w-md p-6 shadow-xl space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="text-[11px] font-mono font-bold text-sky-600 dark:text-sky-400">
+                    {resolveDocNumber(approveTarget)}
+                  </span>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    Upload Dokumen TTD Kepala Gudang
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Unggah scan/foto dokumen yang sudah ditandatangani Kagud untuk mengubah approval menjadi{" "}
+                    <strong className="text-sky-600 dark:text-sky-400">
+                      APPROVED
+                    </strong>
+                    .
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={uploadingApproval}
+                  onClick={() => setApproveTarget(null)}
+                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <Icon icon="solar:close-circle-linear" width="22" height="22" />
+                </button>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+                <span className="text-slate-500">Belum punya lembar cetak?</span>
+                <button
+                  type="button"
+                  onClick={(e) => handleDownloadApprovalDoc(approveTarget, e)}
+                  className="inline-flex items-center gap-1 font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                >
+                  <Icon icon="solar:printer-linear" width="15" height="15" />
+                  Cetak / Simpan PDF
+                </button>
+              </div>
+
+              <form
+                onSubmit={handleConfirmUploadApproval}
+                className="space-y-4 text-xs"
+              >
+                <div>
+                  <label className="block font-medium mb-1.5 text-slate-700 dark:text-slate-300">
+                    File Dokumen Ter-TTD Kagud (document_file) *
+                  </label>
+                  <label className="flex flex-col items-center justify-center gap-1.5 p-4 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/40 hover:border-sky-500 transition-colors cursor-pointer text-center">
+                    <Icon
+                      icon="solar:cloud-upload-linear"
+                      width="26"
+                      height="26"
+                      className="text-sky-600 dark:text-sky-400"
+                    />
+                    {signedFile ? (
+                      <>
+                        <span className="font-semibold text-slate-800 dark:text-slate-100 break-all">
+                          {signedFile.name}
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          {(signedFile.size / 1024).toFixed(1)} KB • Klik untuk
+                          ganti file
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-semibold text-slate-700 dark:text-slate-200">
+                          Klik untuk memilih file hasil scan / foto TTD
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          Format PDF, JPG, JPEG, atau PNG
+                        </span>
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                      onChange={(e) =>
+                        setSignedFile(e.target.files?.[0] || null)
+                      }
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                <div>
+                  <label className="block font-medium mb-1 text-slate-700 dark:text-slate-300">
+                    Catatan Approval (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={approvalNotes}
+                    onChange={(e) => setApprovalNotes(e.target.value)}
+                    placeholder="Contoh: Disetujui Kagud Unit 01"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    disabled={uploadingApproval}
+                    onClick={() => setApproveTarget(null)}
+                    className="px-4 py-2 rounded-lg font-medium border border-slate-200 dark:border-slate-800 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={uploadingApproval || !signedFile}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg font-semibold bg-sky-600 hover:bg-sky-700 text-white disabled:opacity-50 cursor-pointer"
+                  >
+                    <Icon
+                      icon="solar:check-circle-linear"
+                      width="16"
+                      height="16"
+                    />
+                    {uploadingApproval
+                      ? "Mengunggah..."
+                      : "Upload & Set APPROVED"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal Form Tambah / Edit */}
+        {formOpen && (
+          <div
+            onClick={() => !submitting && setFormOpen(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-card rounded-2xl border border-slate-200 dark:border-slate-800 w-full max-w-4xl p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-bold">
+                  {editingId ? "Edit Outbound Order" : "Buat Outbound Order"}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => !submitting && setFormOpen(false)}
+                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <Icon icon="solar:close-circle-linear" width="22" height="22" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-4 text-sm">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <div>
+                    <label className="block text-xs font-medium mb-1">
+                      Nomor DO / Dokumen Pengeluaran *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={form.doc_number}
+                      onChange={(e) =>
+                        setForm({ ...form, doc_number: e.target.value })
+                      }
+                      placeholder="Contoh: DO/CRB/2026/001"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium mb-1">
+                      Waktu Pengeluaran (issued_at) *
+                    </label>
+                    <input
+                      type="datetime-local"
+                      required
+                      value={form.issued_at}
+                      onChange={(e) =>
+                        setForm({ ...form, issued_at: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium mb-1">
+                      Status / Approval
+                    </label>
+                    <div className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/70 text-xs font-mono font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-between gap-2">
+                      <span>
+                        {form.status} • {form.approval_status}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300 text-[10px] font-sans">
+                        Upload TTD Kagud
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                  <AsyncSearchableSelect
+                    label="Kancab BULOG"
+                    required
+                    placeholder="Pilih Kancab..."
+                    searchPlaceholder="Cari Kancab BULOG..."
+                    emptyText="Kancab tidak ditemukan."
+                    value={form.bulog_branch_id}
+                    selectedLabel={form.bulog_branch_name}
+                    fetchOptions={fetchBulogBranches}
+                    onSelectOption={(opt) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        bulog_branch_id: opt ? String(opt.id) : "",
+                        bulog_branch_name: opt ? opt.name || opt.code || "" : ""
+                      }))
+                    }
+                    getOptionLabel={(opt) => opt.name}
+                    getOptionSubLabel={(opt) => opt.code}
+                  />
+
+                  <AsyncSearchableSelect
+                    label="Kompleks Gudang Asal"
+                    required
+                    placeholder="Pilih Kompleks Asal..."
+                    searchPlaceholder="Cari kompleks gudang..."
+                    emptyText="Kompleks gudang tidak ditemukan."
+                    value={form.complex_id}
+                    selectedLabel={form.complex_name}
+                    fetchOptions={fetchWarehouseComplexes}
+                    onSelectOption={(opt) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        complex_id: opt ? String(opt.id) : "",
+                        complex_name: opt ? opt.name || opt.code || "" : "",
+                        warehouse_unit_id: "",
+                        warehouse_unit_name: ""
+                      }))
+                    }
+                    getOptionLabel={(opt) => opt.name}
+                    getOptionSubLabel={(opt) => opt.code}
+                  />
+
+                  <AsyncSearchableSelect
+                    label="Unit Gudang Asal"
+                    required
+                    placeholder="Pilih Unit Gudang..."
+                    searchPlaceholder="Cari unit gudang..."
+                    emptyText="Unit gudang tidak ditemukan."
+                    value={form.warehouse_unit_id}
+                    selectedLabel={form.warehouse_unit_name}
+                    fetchOptions={fetchWarehouseUnits}
+                    onSelectOption={(opt) => {
+                      const derivedComplexId =
+                        opt?.complex_id ||
+                        opt?.complex?.id ||
+                        opt?.warehouseComplex?.id ||
+                        "";
+                      const derivedComplexName =
+                        opt?.complex?.name ||
+                        opt?.warehouseComplex?.name ||
+                        "";
+                      const derivedBranchId =
+                        opt?.bulog_branch_id || opt?.bulogBranch?.id || "";
+                      const derivedBranchName = opt?.bulogBranch?.name || "";
+
+                      setForm((prev) => ({
+                        ...prev,
+                        warehouse_unit_id: opt ? String(opt.id) : "",
+                        warehouse_unit_name: opt ? opt.name || opt.code || "" : "",
+                        complex_id: opt
+                          ? String(derivedComplexId || prev.complex_id || "")
+                          : prev.complex_id,
+                        complex_name: opt
+                          ? derivedComplexName || prev.complex_name || ""
+                          : prev.complex_name,
+                        bulog_branch_id: opt
+                          ? String(derivedBranchId || prev.bulog_branch_id || "")
+                          : prev.bulog_branch_id,
+                        bulog_branch_name: opt
+                          ? derivedBranchName || prev.bulog_branch_name || ""
+                          : prev.bulog_branch_name
+                      }));
+                    }}
+                    getOptionLabel={(opt) => opt.name}
+                    getOptionSubLabel={(opt) => opt.code}
+                  />
+
+                  <AsyncSearchableSelect
+                    label="Rekanan Tujuan"
+                    required
+                    placeholder="Pilih Rekanan..."
+                    searchPlaceholder="Cari penerima / mitra..."
+                    emptyText="Rekanan tidak ditemukan."
+                    value={form.counterparty_id}
+                    selectedLabel={form.counterparty_name}
+                    fetchOptions={fetchCounterparties}
+                    onSelectOption={(opt) =>
+                      setForm((prev) => ({
+                        ...prev,
+                        counterparty_id: opt ? String(opt.id) : "",
+                        counterparty_name: opt ? opt.name || opt.code || "" : ""
+                      }))
+                    }
+                    getOptionLabel={(opt) => opt.name}
+                    getOptionSubLabel={(opt) => opt.code}
+                  />
+                </div>
+
+                {/* Armada & Catatan */}
+                <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 space-y-3">
+                  <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                    Armada &amp; Catatan Pengeluaran
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium mb-1">
+                        No. Polisi Armada (vehicle_plate) *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={form.vehicle_plate}
+                        onChange={(e) =>
+                          setForm({ ...form, vehicle_plate: e.target.value })
+                        }
+                        placeholder="Contoh: E 9123 AB"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 uppercase font-mono text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium mb-1">
+                        Nama Pengemudi (driver_name) *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={form.driver_name}
+                        onChange={(e) =>
+                          setForm({ ...form, driver_name: e.target.value })
+                        }
+                        placeholder="Nama driver"
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium mb-1">
+                        Catatan (notes)
+                      </label>
+                      <input
+                        type="text"
+                        value={form.notes}
+                        onChange={(e) =>
+                          setForm({ ...form, notes: e.target.value })
+                        }
+                        placeholder="Catatan tujuan / bongkar..."
+                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Rincian Item Komoditas (outbound_items) */}
+                <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                        Rincian Item Komoditas (Outbound Items)
+                      </div>
+                      <div className="text-[11px] text-slate-400 font-mono">
+                        Subtotal: {formItemsSummary.totalKg.toLocaleString("id-ID")}{" "}
+                        kg • {formItemsSummary.totalBags.toLocaleString("id-ID")}{" "}
+                        karung
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={addFormItem}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 cursor-pointer"
+                    >
+                      <Icon icon="solar:add-circle-linear" width="15" height="15" />
+                      Tambah Baris
+                    </button>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {form.items.map((item, idx) => (
+                      <div
+                        key={`item-${idx}`}
+                        className="p-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 space-y-2.5"
+                      >
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                          <AsyncSearchableSelect
+                            label="Stapel Asal (stapel_id)"
+                            required
+                            placeholder="Pilih Stapel..."
+                            searchPlaceholder="Cari kode stapel..."
+                            emptyText="Stapel tidak ditemukan."
+                            value={item.stapel_id}
+                            selectedLabel={item.stapel_code}
+                            fetchOptions={fetchStapels}
+                            onSelectOption={(opt) =>
+                              handleItemChange(idx, {
+                                stapel_id: opt ? String(opt.id) : "",
+                                stapel_code: opt
+                                  ? opt.code || opt.name || ""
+                                  : "",
+                                stock_batch_id: "",
+                                stock_batch_label: ""
+                              })
+                            }
+                            getOptionLabel={(opt) => opt.code}
+                            getOptionSubLabel={(opt) => opt.name}
+                          />
+
+                          <AsyncSearchableSelect
+                            label="Batch Stok (Opsional / FIFO-FEFO)"
+                            placeholder="Otomatis FIFO/FEFO atau pilih batch..."
+                            searchPlaceholder="Cari kode batch..."
+                            emptyText="Batch stok tidak ditemukan pada stapel ini."
+                            value={item.stock_batch_id}
+                            selectedLabel={item.stock_batch_label}
+                            fetchOptions={createBatchFetcher(item.stapel_id)}
+                            onSelectOption={(opt) =>
+                              handleItemChange(idx, {
+                                stock_batch_id: opt ? String(opt.id) : "",
+                                stock_batch_label: opt
+                                  ? opt.batch_code || opt.code || opt.name || ""
+                                  : "",
+                                commodity_id:
+                                  opt?.commodity_id ||
+                                  opt?.commodity?.id ||
+                                  item.commodity_id,
+                                commodity_name:
+                                  opt?.commodity?.name ||
+                                  opt?.commodity_name ||
+                                  item.commodity_name,
+                                packaging_type_id:
+                                  opt?.packaging_type_id ||
+                                  opt?.packagingType?.id ||
+                                  item.packaging_type_id,
+                                packaging_name:
+                                  opt?.packagingType?.name ||
+                                  opt?.packaging_name ||
+                                  item.packaging_name
+                              })
+                            }
+                            getOptionLabel={(opt) =>
+                              opt.batch_code || opt.code || opt.name || opt.id
+                            }
+                            getOptionSubLabel={(opt) =>
+                              opt.qty_kg !== undefined
+                                ? `${formatNumber(opt.qty_kg, " kg")}`
+                                : opt.status || ""
+                            }
+                          />
+
+                          <AsyncSearchableSelect
+                            label="Komoditas (commodity_id)"
+                            required
+                            placeholder="Pilih Komoditas..."
+                            searchPlaceholder="Cari komoditas..."
+                            emptyText="Komoditas tidak ditemukan."
+                            value={item.commodity_id}
+                            selectedLabel={item.commodity_name}
+                            fetchOptions={fetchCommodities}
+                            onSelectOption={(opt) =>
+                              handleItemChange(idx, {
+                                commodity_id: opt ? String(opt.id) : "",
+                                commodity_name: opt
+                                  ? opt.name || opt.code || ""
+                                  : ""
+                              })
+                            }
+                            getOptionLabel={(opt) => opt.name}
+                            getOptionSubLabel={(opt) => opt.code}
+                          />
+
+                          <AsyncSearchableSelect
+                            label="Kemasan (packaging_type_id)"
+                            required
+                            placeholder="Pilih Kemasan..."
+                            searchPlaceholder="Cari kemasan..."
+                            emptyText="Kemasan tidak ditemukan."
+                            value={item.packaging_type_id}
+                            selectedLabel={item.packaging_name}
+                            fetchOptions={fetchPackagingTypes}
+                            onSelectOption={(opt) =>
+                              handleItemChange(idx, {
+                                packaging_type_id: opt ? String(opt.id) : "",
+                                packaging_name: opt
+                                  ? opt.name || opt.code || ""
+                                  : ""
+                              })
+                            }
+                            getOptionLabel={(opt) => opt.name}
+                            getOptionSubLabel={(opt) =>
+                              opt.weight_kg ? `${opt.weight_kg} kg` : opt.code
+                            }
+                          />
+                        </div>
+
+                        <div className="flex items-end gap-2.5">
+                          <div className="w-36">
+                            <label className="block text-xs font-medium mb-1">
+                              Karung (qty_bags) *
+                            </label>
+                            <input
+                              type="number"
+                              min="1"
+                              step="1"
+                              required
+                              value={item.qty_bags}
+                              onChange={(e) =>
+                                handleItemChange(idx, {
+                                  qty_bags: e.target.value
+                                })
+                              }
+                              placeholder="0"
+                              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs font-mono"
+                            />
+                          </div>
+
+                          <div className="w-40">
+                            <label className="block text-xs font-medium mb-1">
+                              Netto Kg (net_weight_kg) *
+                            </label>
+                            <input
+                              type="number"
+                              min="0.01"
+                              step="0.01"
+                              required
+                              value={item.net_weight_kg}
+                              onChange={(e) =>
+                                handleItemChange(idx, {
+                                  net_weight_kg: e.target.value
+                                })
+                              }
+                              placeholder="0.00"
+                              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs font-mono"
+                            />
+                          </div>
+
+                          <div className="flex-1">
+                            <label className="block text-xs font-medium mb-1">
+                              Keterangan Item (remarks)
+                            </label>
+                            <input
+                              type="text"
+                              value={item.remarks}
+                              onChange={(e) =>
+                                handleItemChange(idx, { remarks: e.target.value })
+                              }
+                              placeholder="Opsional..."
+                              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs"
+                            />
+                          </div>
+
+                          {form.items.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => removeFormItem(idx)}
+                              title="Hapus baris"
+                              className="px-2.5 py-2 rounded-lg text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
+                            >
+                              <Icon
+                                icon="solar:trash-bin-trash-linear"
+                                width="16"
+                                height="16"
+                              />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setFormOpen(false)}
+                    className="px-4 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+                  >
+                    {submitting ? "Menyimpan..." : "Simpan"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal Konfirmasi Hapus Custom */}
+        {deleteTarget && (
+          <div
+            onClick={() => !deleting && setDeleteTarget(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-card rounded-2xl border border-slate-200 dark:border-slate-800 w-full max-w-sm p-6 shadow-xl space-y-4"
+            >
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-red-50 dark:bg-red-950/50 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
+                  <Icon
+                    icon="solar:danger-triangle-linear"
+                    width="22"
+                    height="22"
+                  />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    Hapus Outbound Order?
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                    Dokumen{" "}
+                    <strong className="text-slate-800 dark:text-slate-200">
+                      {resolveDocNumber(deleteTarget)}
+                    </strong>{" "}
+                    akan dihapus. Tindakan ini tidak dapat dibatalkan.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => setDeleteTarget(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={confirmDelete}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-red-600 hover:bg-red-700 text-white cursor-pointer disabled:opacity-50"
+                >
+                  <Icon
+                    icon="solar:trash-bin-trash-linear"
+                    width="15"
+                    height="15"
+                  />
+                  {deleting ? "Menghapus..." : "Ya, Hapus"}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal Detail Outbound Order */}
+        {detailRow && (
+          <div
+            onClick={() => setDetailRow(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-card rounded-2xl border border-slate-200 dark:border-slate-800 w-full max-w-3xl p-6 shadow-xl space-y-5 max-h-[90vh] overflow-y-auto"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                      {resolveDocNumber(detailRow)}
+                    </span>
+                    <span
+                      className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                        STATUS_BADGE_MAP[
+                          String(detailRow.status || "DRAFT").toUpperCase()
+                        ] || "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {String(detailRow.status || "DRAFT").toUpperCase()}
+                    </span>
+                    <span
+                      className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                        APPROVAL_BADGE_MAP[
+                          String(
+                            detailRow.approval_status || "PENDING"
+                          ).toUpperCase()
+                        ] || "bg-amber-100 text-amber-700"
+                      }`}
+                    >
+                      {String(
+                        detailRow.approval_status || "PENDING"
+                      ).toUpperCase()}
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-bold mt-0.5">
+                    {resolveCounterpartyLabel(detailRow)}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetailRow(null)}
+                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <Icon icon="solar:close-circle-linear" width="22" height="22" />
+                </button>
+              </div>
+
+              {/* Banner Alur Dokumen TTD Kagud */}
+              <div className="p-3.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                    Dokumen Persetujuan Kepala Gudang (Kagud)
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {detailSignedDocUrl
+                      ? `Dokumen terunggah: ${
+                          detailRow.approved_doc_name || "Dokumen TTD Kagud"
+                        }`
+                      : "Cetak/unduh formulir A4, minta TTD Kagud, lalu unggah kembali untuk approval."}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={printingId === detailRow.id}
+                    onClick={(e) => handleDownloadApprovalDoc(detailRow, e)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    <Icon icon="solar:printer-linear" width="15" height="15" />
+                    Cetak / Simpan PDF
+                  </button>
+
+                  {detailSignedDocUrl && (
+                    <a
+                      href={detailSignedDocUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    >
+                      <Icon
+                        icon="solar:document-check-linear"
+                        width="15"
+                        height="15"
+                      />
+                      Lihat File TTD
+                    </a>
+                  )}
+
+                  {String(
+                    detailRow.approval_status || "PENDING"
+                  ).toUpperCase() === "PENDING" &&
+                    String(detailRow.status || "DRAFT").toUpperCase() !==
+                      "CANCELLED" && (
+                      <button
+                        type="button"
+                        onClick={(e) => openApproveUploadModal(detailRow, e)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 cursor-pointer"
+                      >
+                        <Icon
+                          icon="solar:upload-minimalistic-linear"
+                          width="15"
+                          height="15"
+                        />
+                        Upload TTD Kagud
+                      </button>
+                    )}
+
+                  {String(
+                    detailRow.approval_status || "PENDING"
+                  ).toUpperCase() === "APPROVED" &&
+                    String(detailRow.status || "DRAFT").toUpperCase() ===
+                      "DRAFT" && (
+                      <button
+                        type="button"
+                        disabled={postingId === detailRow.id}
+                        onClick={(e) => handlePostOrder(detailRow, e)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Icon
+                          icon="solar:check-read-linear"
+                          width="15"
+                          height="15"
+                        />
+                        {postingId === detailRow.id
+                          ? "Memposting..."
+                          : "Posting Stok"}
+                      </button>
+                    )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs border-t border-slate-100 dark:border-slate-800 pt-3.5">
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
+                  <div className="text-[11px] text-slate-400">
+                    Kancab &amp; Kompleks Asal
+                  </div>
+                  <div className="font-semibold text-slate-800 dark:text-slate-100 mt-0.5">
+                    {resolveBranchLabel(detailRow)} •{" "}
+                    {resolveComplexLabel(detailRow)}
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
+                  <div className="text-[11px] text-slate-400">
+                    Unit Gudang Asal
+                  </div>
+                  <div className="font-semibold text-slate-800 dark:text-slate-100 mt-0.5">
+                    {resolveUnitLabel(detailRow)}
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
+                  <div className="text-[11px] text-slate-400">
+                    Waktu Pengeluaran
+                  </div>
+                  <div className="font-mono font-semibold text-slate-800 dark:text-slate-100 mt-0.5">
+                    {formatDateTime(detailRow.issued_at)}
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
+                  <div className="text-[11px] text-slate-400">
+                    Armada &amp; Pengemudi
+                  </div>
+                  <div className="font-mono font-semibold text-slate-800 dark:text-slate-100 mt-0.5">
+                    {pickText(detailRow, ["vehicle_plate"], "-")} •{" "}
+                    {pickText(detailRow, ["driver_name"], "-")}
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
+                  <div className="text-[11px] text-slate-400">
+                    Total Berat Netto
+                  </div>
+                  <div className="font-mono font-semibold text-indigo-600 dark:text-indigo-400 mt-0.5">
+                    {formatNumber(resolveTotalWeightKg(detailRow), " kg")}
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
+                  <div className="text-[11px] text-slate-400">Total Kemasan</div>
+                  <div className="font-mono font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">
+                    {formatNumber(resolveTotalQtyBags(detailRow), " karung")}
+                  </div>
+                </div>
+
+                {detailRow.notes && (
+                  <div className="sm:col-span-2 p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
+                    <div className="text-[11px] text-slate-400">Catatan</div>
+                    <div className="text-slate-700 dark:text-slate-200 mt-0.5">
+                      {detailRow.notes}
+                    </div>
+                  </div>
+                )}
+
+                <div className="sm:col-span-2 flex justify-between items-center text-[11px] text-slate-400 px-1">
+                  <span>Diperbarui</span>
+                  <span>
+                    {formatDateTime(
+                      detailRow.updated_at || detailRow.created_at
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              {/* Rincian Item */}
+              <div className="border-t border-slate-100 dark:border-slate-800 pt-3.5 space-y-2.5">
+                <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                  Rincian Item Komoditas ({detailItems.length})
+                </h4>
+
+                {loadingDetail ? (
+                  <div className="py-5 text-center text-xs text-slate-400">
+                    Memuat rincian order...
+                  </div>
+                ) : detailItems.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 text-xs text-slate-400 text-center">
+                    Belum ada rincian item pada order ini.
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 overflow-hidden max-h-52 overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="sticky top-0 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase text-slate-500">
+                        <tr>
+                          <th className="py-2 px-3">Komoditas</th>
+                          <th className="py-2 px-3">Batch</th>
+                          <th className="py-2 px-3">Stapel</th>
+                          <th className="py-2 px-3">Kemasan</th>
+                          <th className="py-2 px-3 text-right">Kuantitas</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {detailItems.map((it, i) => (
+                          <tr key={it.id || i}>
+                            <td className="py-2 px-3 font-medium text-slate-800 dark:text-slate-100">
+                              {pickText(
+                                it,
+                                ["commodity.name", "commodity_name"],
+                                "-"
+                              )}
+                            </td>
+                            <td className="py-2 px-3 font-mono text-slate-600 dark:text-slate-300">
+                              {pickText(
+                                it,
+                                [
+                                  "stockBatch.batch_code",
+                                  "stockBatch.code",
+                                  "batch_code"
+                                ],
+                                "-"
+                              )}
+                            </td>
+                            <td className="py-2 px-3 font-mono text-slate-600 dark:text-slate-300">
+                              {pickText(it, ["stapel.code", "stapel.name"], "-")}
+                            </td>
+                            <td className="py-2 px-3 text-slate-600 dark:text-slate-300">
+                              {pickText(
+                                it,
+                                ["packagingType.name", "packaging_name"],
+                                "-"
+                              )}
+                            </td>
+                            <td className="py-2 px-3 font-mono text-right text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                              {formatNumber(resolveItemWeightKg(it), " kg")} (
+                              {formatNumber(it.qty_bags ?? 0, " karung")})
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                {String(detailRow.status || "DRAFT").toUpperCase() ===
+                  "DRAFT" && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      const target = detailRow;
+                      setDetailRow(null);
+                      openEditModal(target, e);
+                    }}
+                    className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
+                  >
+                    Edit Order
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDetailRow(null)}
+                  className="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </DashboardLayout>
+  );
 }
