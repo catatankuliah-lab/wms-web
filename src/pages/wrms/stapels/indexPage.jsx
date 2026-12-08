@@ -1,9 +1,17 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  useContext
+} from "react";
 import { Icon } from "@iconify/react";
 import DashboardLayout from "../../../components/layout/DashboardLayout";
 import api from "../../../services/api";
+import { AuthContext, ROLE_BASE_PATHS } from "../../../context/AuthContext";
 
 const ENDPOINT = "/stapels";
 const LAYER_COLS = 20;
@@ -374,28 +382,6 @@ function StapelVisualizer({ stapel, batches = [] }) {
   );
   const activeFrontRows = Math.ceil(bagsInActiveLayer / LAYER_COLS);
 
-  const getSlotMeta = (bagIndexZeroBased) => {
-    const meta = bagSlots[bagIndexZeroBased];
-    if (!meta) {
-      return {
-        originName: "Pengiriman Umum",
-        commodityDesc: "Komoditas Gudang",
-        batchCode: "",
-        theme: ORIGIN_PALETTES[0]
-      };
-    }
-    return meta;
-  };
-
-  const formatBagTooltip = (bagNumber, extraPos, isFilled, meta) => {
-    if (!isFilled) {
-      return `Karung #${bagNumber} (${extraPos}) — Slot Kosong`;
-    }
-    const batchPart = meta.batchCode ? ` • Batch: ${meta.batchCode}` : "";
-    return `${meta.commodityDesc} • Asal Pengiriman: ${meta.originName}${batchPart} (${extraPos})`;
-  };
-
-  // Grid 20x20 khusus untuk Tampak Atas
   const topCells = useMemo(() => {
     const cells = [];
     for (let d = 0; d < LAYER_DEPTH; d += 1) {
@@ -418,7 +404,6 @@ function StapelVisualizer({ stapel, batches = [] }) {
     return cells;
   }, [activeLayer, bagsInActiveLayer, layerStartBag, bagSlots]);
 
-  // Tampak Depan / Belakang: 20 kotak penuh, warna sesuai asal pengiriman isi baris aktif
   const frontBackLineBoxes = useMemo(() => {
     const frontRowStart = Math.max(0, activeFrontRows - 1) * LAYER_COLS;
     const frontRowCount = Math.max(
@@ -443,7 +428,6 @@ function StapelVisualizer({ stapel, batches = [] }) {
     return { list, frontRowCount, activeRowNum: Math.max(1, activeFrontRows) };
   }, [viewMode, bagsInActiveLayer, activeFrontRows, layerStartBag, bagSlots]);
 
-  // Tampak Kiri / Kanan: 20 kotak penuh, warna sesuai asal pengiriman pada kedalaman aktif
   const leftRightFullBoxes = useMemo(() => {
     const filledOnSide = Math.min(LAYER_DEPTH, activeFrontRows);
 
@@ -464,7 +448,6 @@ function StapelVisualizer({ stapel, batches = [] }) {
     return { list, filledOnSide };
   }, [viewMode, activeFrontRows, layerStartBag, bagSlots]);
 
-  // Susunan isometrik kotak karung (1 kotak = 1 karung) pada layer aktif
   const isoBoxes = useMemo(() => {
     const cx = 320;
     const baseY = 90;
@@ -519,7 +502,6 @@ function StapelVisualizer({ stapel, batches = [] }) {
 
   return (
     <div className="p-4 rounded-2xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 space-y-3">
-      {/* Header & Switcher Sudut Pandang */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
@@ -563,27 +545,6 @@ function StapelVisualizer({ stapel, batches = [] }) {
         </div>
       </div>
 
-      {/* Legenda Warna Asal Pengiriman */}
-      {legends.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 text-[11px]">
-          <span className="font-semibold text-slate-500 dark:text-slate-400 mr-1">
-            Asal Pengiriman:
-          </span>
-          {legends.map((item) => (
-            <span
-              key={item.key}
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-medium"
-            >
-              <span
-                className={`w-2.5 h-2.5 rounded-[2px] shrink-0 ${item.theme.dotClass}`}
-              />
-              <span>{item.label}</span>
-            </span>
-          ))}
-        </div>
-      )}
-
-      {/* Selector Layer (Susun ke Atas) */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 text-[11px]">
         <span className="font-semibold text-slate-600 dark:text-slate-300">
           Pilih Layer (Susun ke Atas):
@@ -618,7 +579,6 @@ function StapelVisualizer({ stapel, batches = [] }) {
         </div>
       </div>
 
-      {/* Area Render per Sudut Pandang */}
       {viewMode === "ISOMETRIC" ? (
         <div className="flex flex-col sm:flex-row items-center gap-4">
           <svg
@@ -1036,6 +996,13 @@ const EMPTY_FORM = {
 };
 
 export default function StapelIndexPage() {
+  const { permissions } = useContext(AuthContext);
+  const { canCreate, canEdit, canDelete } =
+    permissions.getModuleAccess("stapels");
+  const hasRowActions = canEdit || canDelete;
+  const isUnitScoped = Boolean(permissions?.scopedUnitId);
+  const basePath = ROLE_BASE_PATHS[permissions.role] || "/super-admin";
+
   const initialZoneFilter = useMemo(() => {
     if (typeof window === "undefined") return "";
     const params = new URLSearchParams(window.location.search);
@@ -1277,6 +1244,7 @@ export default function StapelIndexPage() {
   );
 
   const openAddModal = () => {
+    if (!canCreate) return;
     setEditingId(null);
     setForm({
       ...EMPTY_FORM,
@@ -1289,6 +1257,7 @@ export default function StapelIndexPage() {
 
   const openEditModal = (row, e) => {
     e?.stopPropagation();
+    if (!canEdit) return;
     setEditingId(row.id);
 
     setForm({
@@ -1340,6 +1309,7 @@ export default function StapelIndexPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (editingId ? !canEdit : !canCreate) return;
     setFeedback({ type: "", message: "" });
 
     if (!form.zone_id) {
@@ -1405,11 +1375,12 @@ export default function StapelIndexPage() {
 
   const openDeleteConfirm = (row, e) => {
     e?.stopPropagation();
+    if (!canDelete) return;
     setDeleteTarget(row);
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !canDelete) return;
     const label = pickText(deleteTarget, ["name", "code"], "data ini");
 
     setDeleting(true);
@@ -1483,7 +1454,9 @@ export default function StapelIndexPage() {
               Stapel
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              Kelola slot tumpukan (stapel), denah grid 2D, batas susun, kapasitas maksimal, dan stok aktif per zona.
+              {canCreate || canEdit
+                ? "Kelola slot tumpukan (stapel), denah grid 2D, batas susun, kapasitas maksimal, dan stok aktif per zona."
+                : "Lihat slot tumpukan (stapel), denah grid 2D, kapasitas maksimal, dan stok aktif per zona."}
             </p>
           </div>
 
@@ -1530,14 +1503,16 @@ export default function StapelIndexPage() {
               Refresh
             </button>
 
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
-            >
-              <Icon icon="solar:add-circle-linear" width="17" height="17" />
-              Tambah Stapel
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
+              >
+                <Icon icon="solar:add-circle-linear" width="17" height="17" />
+                Tambah Stapel
+              </button>
+            )}
           </div>
         </div>
 
@@ -1605,25 +1580,27 @@ export default function StapelIndexPage() {
                 ))}
               </div>
 
-              <div className="w-48">
-                <AsyncSearchableSelect
-                  placeholder="Filter Unit Gudang..."
-                  searchPlaceholder="Cari unit..."
-                  emptyText="Unit tidak ditemukan."
-                  value={unitFilterId}
-                  selectedLabel={unitFilterName}
-                  fetchOptions={fetchWarehouseUnits}
-                  onSelectOption={(opt) => {
-                    setUnitFilterId(opt ? String(opt.id) : "");
-                    setUnitFilterName(opt ? opt.name || opt.code || "" : "");
-                    setZoneFilterId("");
-                    setZoneFilterName("");
-                    setPage(1);
-                  }}
-                  getOptionLabel={(opt) => opt.name}
-                  getOptionSubLabel={(opt) => opt.code}
-                />
-              </div>
+              {!isUnitScoped && (
+                <div className="w-48">
+                  <AsyncSearchableSelect
+                    placeholder="Filter Unit Gudang..."
+                    searchPlaceholder="Cari unit..."
+                    emptyText="Unit tidak ditemukan."
+                    value={unitFilterId}
+                    selectedLabel={unitFilterName}
+                    fetchOptions={fetchWarehouseUnits}
+                    onSelectOption={(opt) => {
+                      setUnitFilterId(opt ? String(opt.id) : "");
+                      setUnitFilterName(opt ? opt.name || opt.code || "" : "");
+                      setZoneFilterId("");
+                      setZoneFilterName("");
+                      setPage(1);
+                    }}
+                    getOptionLabel={(opt) => opt.name}
+                    getOptionSubLabel={(opt) => opt.code}
+                  />
+                </div>
+              )}
 
               <div className="w-48">
                 <AsyncSearchableSelect
@@ -1687,7 +1664,9 @@ export default function StapelIndexPage() {
             </div>
           ) : rows.length === 0 ? (
             <div className="py-14 text-center text-sm text-slate-400">
-              Belum ada data Stapel. Klik &ldquo;Tambah Stapel&rdquo; untuk membuat data baru.
+              {canCreate
+                ? 'Belum ada data Stapel. Klik "Tambah Stapel" untuk membuat data baru.'
+                : "Belum ada data Stapel."}
             </div>
           ) : displayMode === "GRID" ? (
             <div className="p-5 space-y-4">
@@ -1788,7 +1767,7 @@ export default function StapelIndexPage() {
                     <th className="py-3 px-4">Stok / Kapasitas</th>
                     <th className="py-3 px-4">Utilisasi</th>
                     <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Aksi</th>
+                    {hasRowActions && <th className="py-3 px-4 text-right">Aksi</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -1872,28 +1851,34 @@ export default function StapelIndexPage() {
                             {status}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
-                          <button
-                            type="button"
-                            onClick={(e) => openEditModal(row, e)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
-                          >
-                            <Icon icon="solar:pen-linear" width="14" height="14" />
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => openDeleteConfirm(row, e)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
-                          >
-                            <Icon
-                              icon="solar:trash-bin-trash-linear"
-                              width="14"
-                              height="14"
-                            />
-                            Hapus
-                          </button>
-                        </td>
+                        {hasRowActions && (
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={(e) => openEditModal(row, e)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
+                              >
+                                <Icon icon="solar:pen-linear" width="14" height="14" />
+                                Edit
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={(e) => openDeleteConfirm(row, e)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
+                              >
+                                <Icon
+                                  icon="solar:trash-bin-trash-linear"
+                                  width="14"
+                                  height="14"
+                                />
+                                Hapus
+                              </button>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -1961,7 +1946,7 @@ export default function StapelIndexPage() {
         </div>
 
         {/* Modal Form Tambah / Edit */}
-        {formOpen && (
+        {(canCreate || canEdit) && formOpen && (
           <div
             onClick={() => !submitting && setFormOpen(false)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -2249,7 +2234,7 @@ export default function StapelIndexPage() {
         )}
 
         {/* Modal Konfirmasi Hapus Custom */}
-        {deleteTarget && (
+        {canDelete && deleteTarget && (
           <div
             onClick={() => !deleting && setDeleteTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -2443,7 +2428,7 @@ export default function StapelIndexPage() {
                   </div>
 
                   <a
-                    href={`/super-admin/stock-batches?stapel_id=${detailRow.id}`}
+                    href={`${basePath}/stock-batches?stapel_id=${detailRow.id}`}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
                   >
                     Lihat Batch Stok
@@ -2506,17 +2491,19 @@ export default function StapelIndexPage() {
 
               {/* Footer Actions */}
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    const target = detailRow;
-                    setDetailRow(null);
-                    openEditModal(target, e);
-                  }}
-                  className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
-                >
-                  Edit Stapel
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      const target = detailRow;
+                      setDetailRow(null);
+                      openEditModal(target, e);
+                    }}
+                    className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
+                  >
+                    Edit Stapel
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setDetailRow(null)}

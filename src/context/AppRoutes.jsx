@@ -7,11 +7,14 @@ import {
 import { useContext } from "react";
 import {
   AuthContext,
-  getWrmsDashboardPath
+  ROLE_BASE_PATHS,
+  getWrmsDashboardPath,
+  normalizeWrmsRole
 } from "./AuthContext";
+import { ALL_WRMS_ROLES, WRMS_ROLES } from "../utils/permissions";
 import LoginPage from "../pages/auth/LoginPage";
 
-// --- SUPER ADMIN DASHBOARD ---
+// --- DASHBOARD ---
 import SuperAdminDashboard from "../pages/superadmin/dashboard/Dashboard";
 
 // --- MASTER DATA & INFRASTRUKTUR GUDANG ---
@@ -54,28 +57,32 @@ import BastDocumentIndexPage from "../pages/wrms/bast-documents/indexPage";
 import BastDocumentAddPage from "../pages/wrms/bast-documents/addPage";
 import BastDocumentDetailPage from "../pages/wrms/bast-documents/detailPage";
 
-const ALL_ROLES = [
-  "SUPERADMIN",
-  "COMPLEX_HEAD",
-  "UNIT_HEAD",
-  "QC_OFFICER",
-  "WEIGH_CLERK",
-  "SECURITY"
-];
-
 const OPS_TX_ROLES = [
-  "SUPERADMIN",
-  "COMPLEX_HEAD",
-  "UNIT_HEAD",
-  "QC_OFFICER",
-  "WEIGH_CLERK"
+  WRMS_ROLES.SUPERADMIN,
+  WRMS_ROLES.COMPLEX_HEAD,
+  WRMS_ROLES.UNIT_HEAD,
+  WRMS_ROLES.QC_OFFICER,
+  WRMS_ROLES.WEIGH_CLERK
 ];
 
-const HEAD_ROLES = ["SUPERADMIN", "COMPLEX_HEAD", "UNIT_HEAD"];
+const CREATE_EDIT_TX_ROLES = [
+  WRMS_ROLES.SUPERADMIN,
+  WRMS_ROLES.UNIT_HEAD,
+  WRMS_ROLES.WEIGH_CLERK
+];
+
+const HEAD_ROLES = [
+  WRMS_ROLES.SUPERADMIN,
+  WRMS_ROLES.COMPLEX_HEAD,
+  WRMS_ROLES.UNIT_HEAD
+];
 
 const UnauthorizedPage = () => (
-  <div className="h-screen flex justify-center items-center">
+  <div className="h-screen flex flex-col gap-2 justify-center items-center">
     <h2 className="text-xl font-bold text-red-600">403 - Akses Ditolak</h2>
+    <p className="text-xs text-slate-500">
+      Role akun Anda tidak memiliki izin untuk membuka halaman ini.
+    </p>
   </div>
 );
 
@@ -97,9 +104,9 @@ const PrivateRoute = ({ children, allowedRoles }) => {
   if (!token) return <Navigate to="/login" replace />;
   if (!user) return <div className="p-6">Loading...</div>;
 
-  const currentRole = String(user.role || "").trim().toUpperCase();
+  const currentRole = normalizeWrmsRole(user.role);
   const normalizedAllowed = Array.isArray(allowedRoles)
-    ? allowedRoles.map((r) => String(r).trim().toUpperCase())
+    ? allowedRoles.map((r) => normalizeWrmsRole(r))
     : null;
 
   if (normalizedAllowed && !normalizedAllowed.includes(currentRole)) {
@@ -123,309 +130,349 @@ const AppRoutes = () => {
         />
         <Route path="/" element={<Navigate to="/login" replace />} />
 
-        {/* --- DASHBOARD SUPER ADMIN --- */}
-        <Route
-          path="/super-admin/dashboard"
-          element={
-            <PrivateRoute allowedRoles={["SUPERADMIN"]}>
-              <SuperAdminDashboard />
-            </PrivateRoute>
-          }
-        />
+        {Object.entries(ROLE_BASE_PATHS).map(([roleKey, prefix]) => (
+          <Route key={roleKey} path={prefix}>
+            {/* --- DASHBOARD --- */}
+            <Route
+              path="dashboard"
+              element={
+                <PrivateRoute allowedRoles={[roleKey]}>
+                  <SuperAdminDashboard />
+                </PrivateRoute>
+              }
+            />
 
-        {/* --- MASTER DATA & INFRASTRUKTUR --- */}
-        <Route
-          path="/super-admin/regions"
-          element={
-            <PrivateRoute allowedRoles={HEAD_ROLES}>
-              <RegionIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/bulog-branches"
-          element={
-            <PrivateRoute allowedRoles={HEAD_ROLES}>
-              <BulogBranchIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/warehouse-unit-types"
-          element={
-            <PrivateRoute allowedRoles={HEAD_ROLES}>
-              <WarehouseUnitTypeIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/commodities"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <CommodityIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/packaging-types"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <PackagingTypeIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/counterparties"
-          element={
-            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
-              <CounterpartyIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/warehouse-complexes"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <WarehouseComplexIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/warehouse-units"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <WarehouseUnitIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/warehouse-zones"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <WarehouseZoneIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/stapels"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <StapelIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/cctv-cameras"
-          element={
-            <PrivateRoute allowedRoles={["SUPERADMIN", "COMPLEX_HEAD", "UNIT_HEAD", "SECURITY"]}>
-              <CctvCameraIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/users"
-          element={
-            <PrivateRoute allowedRoles={["SUPERADMIN", "COMPLEX_HEAD"]}>
-              <UserIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/activity-logs"
-          element={
-            <PrivateRoute allowedRoles={["SUPERADMIN", "COMPLEX_HEAD", "UNIT_HEAD"]}>
-              <ActivityLogIndexPage />
-            </PrivateRoute>
-          }
-        />
+            {/* --- MASTER DATA & INFRASTRUKTUR --- */}
+            <Route
+              path="regions"
+              element={
+                <PrivateRoute allowedRoles={[WRMS_ROLES.SUPERADMIN]}>
+                  <RegionIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="bulog-branches"
+              element={
+                <PrivateRoute allowedRoles={HEAD_ROLES}>
+                  <BulogBranchIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="warehouse-unit-types"
+              element={
+                <PrivateRoute allowedRoles={HEAD_ROLES}>
+                  <WarehouseUnitTypeIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="commodities"
+              element={
+                <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+                  <CommodityIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="packaging-types"
+              element={
+                <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+                  <PackagingTypeIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="counterparties"
+              element={
+                <PrivateRoute
+                  allowedRoles={[
+                    WRMS_ROLES.SUPERADMIN,
+                    WRMS_ROLES.COMPLEX_HEAD,
+                    WRMS_ROLES.UNIT_HEAD,
+                    WRMS_ROLES.WEIGH_CLERK,
+                    WRMS_ROLES.SECURITY
+                  ]}
+                >
+                  <CounterpartyIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="warehouse-complexes"
+              element={
+                <PrivateRoute allowedRoles={HEAD_ROLES}>
+                  <WarehouseComplexIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="warehouse-units"
+              element={
+                <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+                  <WarehouseUnitIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="warehouse-zones"
+              element={
+                <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+                  <WarehouseZoneIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="stapels"
+              element={
+                <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+                  <StapelIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="cctv-cameras"
+              element={
+                <PrivateRoute
+                  allowedRoles={[
+                    WRMS_ROLES.SUPERADMIN,
+                    WRMS_ROLES.COMPLEX_HEAD,
+                    WRMS_ROLES.UNIT_HEAD,
+                    WRMS_ROLES.SECURITY
+                  ]}
+                >
+                  <CctvCameraIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="users"
+              element={
+                <PrivateRoute allowedRoles={[WRMS_ROLES.SUPERADMIN]}>
+                  <UserIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="activity-logs"
+              element={
+                <PrivateRoute allowedRoles={HEAD_ROLES}>
+                  <ActivityLogIndexPage />
+                </PrivateRoute>
+              }
+            />
 
-        {/* --- STOCK BATCHES --- */}
-        <Route
-          path="/super-admin/stock-batches"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <StockBatchIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/stock-batches/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <StockBatchDetailPage />
-            </PrivateRoute>
-          }
-        />
+            {/* --- STOCK BATCHES --- */}
+            <Route
+              path="stock-batches"
+              element={
+                <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+                  <StockBatchIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="stock-batches/detail/:id"
+              element={
+                <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+                  <StockBatchDetailPage />
+                </PrivateRoute>
+              }
+            />
 
-        {/* --- INBOUND ORDERS --- */}
-        <Route
-          path="/super-admin/inbound-orders"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <InboundOrderIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/inbound-orders/add"
-          element={
-            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
-              <InboundOrderAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/inbound-orders/edit/:id"
-          element={
-            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
-              <InboundOrderAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/inbound-orders/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <InboundOrderDetailPage />
-            </PrivateRoute>
-          }
-        />
+            {/* --- INBOUND ORDERS --- */}
+            <Route
+              path="inbound-orders"
+              element={
+                <PrivateRoute allowedRoles={ALL_WRMS_ROLES}>
+                  <InboundOrderIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="inbound-orders/add"
+              element={
+                <PrivateRoute allowedRoles={CREATE_EDIT_TX_ROLES}>
+                  <InboundOrderAddPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="inbound-orders/edit/:id"
+              element={
+                <PrivateRoute allowedRoles={CREATE_EDIT_TX_ROLES}>
+                  <InboundOrderAddPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="inbound-orders/detail/:id"
+              element={
+                <PrivateRoute allowedRoles={ALL_WRMS_ROLES}>
+                  <InboundOrderDetailPage />
+                </PrivateRoute>
+              }
+            />
 
-        {/* --- OUTBOUND ORDERS --- */}
-        <Route
-          path="/super-admin/outbound-orders"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <OutboundOrderIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/outbound-orders/add"
-          element={
-            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
-              <OutboundOrderAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/outbound-orders/edit/:id"
-          element={
-            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
-              <OutboundOrderAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/outbound-orders/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <OutboundOrderDetailPage />
-            </PrivateRoute>
-          }
-        />
+            {/* --- OUTBOUND ORDERS --- */}
+            <Route
+              path="outbound-orders"
+              element={
+                <PrivateRoute allowedRoles={ALL_WRMS_ROLES}>
+                  <OutboundOrderIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="outbound-orders/add"
+              element={
+                <PrivateRoute allowedRoles={CREATE_EDIT_TX_ROLES}>
+                  <OutboundOrderAddPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="outbound-orders/edit/:id"
+              element={
+                <PrivateRoute allowedRoles={CREATE_EDIT_TX_ROLES}>
+                  <OutboundOrderAddPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="outbound-orders/detail/:id"
+              element={
+                <PrivateRoute allowedRoles={ALL_WRMS_ROLES}>
+                  <OutboundOrderDetailPage />
+                </PrivateRoute>
+              }
+            />
 
-        {/* --- STOCK MUTATIONS --- */}
-        <Route
-          path="/super-admin/stock-mutations"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <StockMutationIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/stock-mutations/add"
-          element={
-            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
-              <StockMutationAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/stock-mutations/edit/:id"
-          element={
-            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
-              <StockMutationAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/stock-mutations/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <StockMutationDetailPage />
-            </PrivateRoute>
-          }
-        />
+            {/* --- STOCK MUTATIONS --- */}
+            <Route
+              path="stock-mutations"
+              element={
+                <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+                  <StockMutationIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="stock-mutations/add"
+              element={
+                <PrivateRoute
+                  allowedRoles={[
+                    WRMS_ROLES.SUPERADMIN,
+                    WRMS_ROLES.COMPLEX_HEAD,
+                    WRMS_ROLES.UNIT_HEAD,
+                    WRMS_ROLES.WEIGH_CLERK
+                  ]}
+                >
+                  <StockMutationAddPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="stock-mutations/edit/:id"
+              element={
+                <PrivateRoute
+                  allowedRoles={[
+                    WRMS_ROLES.SUPERADMIN,
+                    WRMS_ROLES.COMPLEX_HEAD,
+                    WRMS_ROLES.UNIT_HEAD,
+                    WRMS_ROLES.WEIGH_CLERK
+                  ]}
+                >
+                  <StockMutationAddPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="stock-mutations/detail/:id"
+              element={
+                <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+                  <StockMutationDetailPage />
+                </PrivateRoute>
+              }
+            />
 
-        {/* --- STOCK OPNAMES --- */}
-        <Route
-          path="/super-admin/stock-opnames"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <StockOpnameIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/stock-opnames/add"
-          element={
-            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
-              <StockOpnameAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/stock-opnames/edit/:id"
-          element={
-            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
-              <StockOpnameAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/stock-opnames/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <StockOpnameDetailPage />
-            </PrivateRoute>
-          }
-        />
+            {/* --- STOCK OPNAMES --- */}
+            <Route
+              path="stock-opnames"
+              element={
+                <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+                  <StockOpnameIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="stock-opnames/add"
+              element={
+                <PrivateRoute
+                  allowedRoles={[
+                    WRMS_ROLES.SUPERADMIN,
+                    WRMS_ROLES.UNIT_HEAD,
+                    WRMS_ROLES.QC_OFFICER,
+                    WRMS_ROLES.WEIGH_CLERK
+                  ]}
+                >
+                  <StockOpnameAddPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="stock-opnames/edit/:id"
+              element={
+                <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+                  <StockOpnameAddPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="stock-opnames/detail/:id"
+              element={
+                <PrivateRoute allowedRoles={OPS_TX_ROLES}>
+                  <StockOpnameDetailPage />
+                </PrivateRoute>
+              }
+            />
 
-        {/* --- BAST DOCUMENTS --- */}
-        <Route
-          path="/super-admin/bast-documents"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <BastDocumentIndexPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/bast-documents/add"
-          element={
-            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
-              <BastDocumentAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/bast-documents/edit/:id"
-          element={
-            <PrivateRoute allowedRoles={OPS_TX_ROLES}>
-              <BastDocumentAddPage />
-            </PrivateRoute>
-          }
-        />
-        <Route
-          path="/super-admin/bast-documents/detail/:id"
-          element={
-            <PrivateRoute allowedRoles={ALL_ROLES}>
-              <BastDocumentDetailPage />
-            </PrivateRoute>
-          }
-        />
+            {/* --- BAST DOCUMENTS --- */}
+            <Route
+              path="bast-documents"
+              element={
+                <PrivateRoute allowedRoles={ALL_WRMS_ROLES}>
+                  <BastDocumentIndexPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="bast-documents/add"
+              element={
+                <PrivateRoute allowedRoles={CREATE_EDIT_TX_ROLES}>
+                  <BastDocumentAddPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="bast-documents/edit/:id"
+              element={
+                <PrivateRoute allowedRoles={CREATE_EDIT_TX_ROLES}>
+                  <BastDocumentAddPage />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="bast-documents/detail/:id"
+              element={
+                <PrivateRoute allowedRoles={ALL_WRMS_ROLES}>
+                  <BastDocumentDetailPage />
+                </PrivateRoute>
+              }
+            />
+          </Route>
+        ))}
 
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>

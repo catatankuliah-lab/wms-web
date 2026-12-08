@@ -1,35 +1,30 @@
 // src/components/layout/sidebar/Sidebar.jsx
 import { Link, useLocation } from "react-router-dom";
 import { useContext } from "react";
-import { AuthContext } from "../../../context/AuthContext";
+import {
+  AuthContext,
+  ROLE_BASE_PATHS,
+  normalizeWrmsRole,
+} from "../../../context/AuthContext";
 import SidebarContent from "./Sidebaritems";
 import { Icon } from "@iconify/react";
-
-const ROLE_BASE_PATHS = {
-  SUPERADMIN: "/super-admin",
-  COMPLEX_HEAD: "/complex-head",
-  UNIT_HEAD: "/unit-head",
-  QC_OFFICER: "/qc",
-  WEIGH_CLERK: "/weigh-clerk",
-  SECURITY: "/security",
-};
 
 const SidebarLayout = ({ onClose }) => {
   const location = useLocation();
   const pathname = location.pathname;
   const { user } = useContext(AuthContext);
 
-  const currentRole = String(user?.role || "").trim().toUpperCase();
+  const currentRole = normalizeWrmsRole(user?.role);
   const basePath = ROLE_BASE_PATHS[currentRole] || "";
 
   const filteredSidebarContent = SidebarContent.filter((section) =>
-    section.roles?.map((r) => r.toUpperCase()).includes(currentRole)
+    section.roles?.map((r) => normalizeWrmsRole(r)).includes(currentRole)
   )
     .map((section) => ({
       ...section,
       children: section.children?.filter((item) =>
         item.roles
-          ? item.roles.map((r) => r.toUpperCase()).includes(currentRole)
+          ? item.roles.map((r) => normalizeWrmsRole(r)).includes(currentRole)
           : true
       ),
     }))
@@ -39,7 +34,11 @@ const SidebarLayout = ({ onClose }) => {
     <div className="fixed left-0 top-0 h-screen w-[270px] bg-white dark:bg-card shadow-md z-[100] flex flex-col">
       {/* Logo */}
       <div className="px-4 h-[90px] flex justify-center items-center shrink-0">
-        <img src="/images/logos/logopetropacific.png" alt="Logo" className="h-12" />
+        <img
+          src="/images/logos/logopetropacific.png"
+          alt="Logo"
+          className="h-12"
+        />
       </div>
 
       {/* Menu Container */}
@@ -54,7 +53,8 @@ const SidebarLayout = ({ onClose }) => {
               )}
               {section.children.map((item) => {
                 const fullUrl = `${basePath}${item.url}`;
-                const isActive = pathname === fullUrl || pathname.startsWith(`${fullUrl}/`);
+                const isActive =
+                  pathname === fullUrl || pathname.startsWith(`${fullUrl}/`);
 
                 return (
                   <Link

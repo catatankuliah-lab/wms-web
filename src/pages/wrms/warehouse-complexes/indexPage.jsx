@@ -1,7 +1,15 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  useContext
+} from "react";
 import { Icon } from "@iconify/react";
 import DashboardLayout from "../../../components/layout/DashboardLayout";
 import api from "../../../services/api";
+import { AuthContext, ROLE_BASE_PATHS } from "../../../context/AuthContext";
 
 const ENDPOINT = "/warehouse-complexes";
 
@@ -162,7 +170,7 @@ function AsyncSearchableSelect({
           type="button"
           disabled={disabled}
           onClick={() => (open ? setOpen(false) : openDropdown())}
-          className="w-full text-left px-3 py-2 pr-14 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs sm:text-sm disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 truncate cursor-pointer"
+          className="w-full text-left px-3 py-2 pr-14 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs sm:text-sm disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 truncate cursor-pointer disabled:cursor-not-allowed"
         >
           {selectedLabel ? (
             <span className="text-slate-800 dark:text-slate-100 font-medium">
@@ -170,7 +178,7 @@ function AsyncSearchableSelect({
             </span>
           ) : (
             <span className="text-slate-400">
-              {disabled ? "Pilih induk terlebih dahulu..." : placeholder}
+              {disabled ? "Terkunci / pilih induk dahulu..." : placeholder}
             </span>
           )}
         </button>
@@ -194,7 +202,7 @@ function AsyncSearchableSelect({
           type="button"
           disabled={disabled}
           onClick={() => (open ? setOpen(false) : openDropdown())}
-          className="absolute right-3 text-slate-400 hover:text-slate-600 cursor-pointer"
+          className="absolute right-3 text-slate-400 hover:text-slate-600 cursor-pointer disabled:cursor-not-allowed"
         >
           <Icon icon="solar:alt-arrow-down-linear" width="16" height="16" />
         </button>
@@ -296,6 +304,13 @@ const EMPTY_FORM = {
 };
 
 export default function WarehouseComplexIndexPage() {
+  const { permissions } = useContext(AuthContext);
+  const { canCreate, canEdit, canDelete } =
+    permissions.getModuleAccess("warehouse_complexes");
+  const hasRowActions = canEdit || canDelete;
+  const isComplexHead = Boolean(permissions?.isComplexHead);
+  const basePath = ROLE_BASE_PATHS[permissions.role] || "/super-admin";
+
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -390,7 +405,7 @@ export default function WarehouseComplexIndexPage() {
     fetchComplexes();
   }, [fetchComplexes]);
 
-  // Buka detail kompleks + muat detail kompleks & daftar unit gudang di bawahnya (pakai complex_id sesuai warehouseUnit.service.js)
+  // Buka detail kompleks + muat detail kompleks & daftar unit gudang di bawahnya
   const openDetailModal = async (row) => {
     setDetailRow(row);
     setSelectedUnitDetail(null);
@@ -535,6 +550,7 @@ export default function WarehouseComplexIndexPage() {
   );
 
   const openAddModal = () => {
+    if (!canCreate) return;
     setEditingId(null);
     setForm(EMPTY_FORM);
     setFeedback({ type: "", message: "" });
@@ -543,6 +559,7 @@ export default function WarehouseComplexIndexPage() {
 
   const openEditModal = async (row, e) => {
     e?.stopPropagation();
+    if (!canEdit) return;
     setEditingId(row.id);
     setFeedback({ type: "", message: "" });
 
@@ -630,6 +647,7 @@ export default function WarehouseComplexIndexPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (editingId ? !canEdit : !canCreate) return;
     setFeedback({ type: "", message: "" });
 
     const finalRegionId =
@@ -699,11 +717,12 @@ export default function WarehouseComplexIndexPage() {
 
   const openDeleteConfirm = (row, e) => {
     e?.stopPropagation();
+    if (!canDelete) return;
     setDeleteTarget(row);
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !canDelete) return;
     const label = pickText(deleteTarget, ["name", "code"], "data ini");
 
     setDeleting(true);
@@ -780,7 +799,9 @@ export default function WarehouseComplexIndexPage() {
               Kompleks Gudang
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              Kelola kompleks pergudangan per Kancab BULOG, kontrak pengelolaan, wilayah, alamat, dan unit gudang di bawahnya.
+              {canCreate || canEdit
+                ? "Kelola kompleks pergudangan per Kancab BULOG, kontrak pengelolaan, wilayah, alamat, dan unit gudang di bawahnya."
+                : "Lihat informasi kompleks pergudangan per Kancab BULOG, kontrak pengelolaan, wilayah, dan unit gudang di bawahnya."}
             </p>
           </div>
 
@@ -800,14 +821,16 @@ export default function WarehouseComplexIndexPage() {
               Refresh
             </button>
 
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
-            >
-              <Icon icon="solar:add-circle-linear" width="17" height="17" />
-              Tambah Kompleks
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
+              >
+                <Icon icon="solar:add-circle-linear" width="17" height="17" />
+                Tambah Kompleks
+              </button>
+            )}
           </div>
         </div>
 
@@ -911,7 +934,9 @@ export default function WarehouseComplexIndexPage() {
             </div>
           ) : rows.length === 0 ? (
             <div className="py-14 text-center text-sm text-slate-400">
-              Belum ada data Kompleks Gudang. Klik &ldquo;Tambah Kompleks&rdquo; untuk membuat data baru.
+              {canCreate
+                ? 'Belum ada data Kompleks Gudang. Klik "Tambah Kompleks" untuk membuat data baru.'
+                : "Belum ada data Kompleks Gudang."}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -926,7 +951,7 @@ export default function WarehouseComplexIndexPage() {
                     <th className="py-3 px-4">No. Kontrak</th>
                     <th className="py-3 px-4">Wilayah</th>
                     <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Aksi</th>
+                    {hasRowActions && <th className="py-3 px-4 text-right">Aksi</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -974,28 +999,34 @@ export default function WarehouseComplexIndexPage() {
                             {status}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
-                          <button
-                            type="button"
-                            onClick={(e) => openEditModal(row, e)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
-                          >
-                            <Icon icon="solar:pen-linear" width="14" height="14" />
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => openDeleteConfirm(row, e)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
-                          >
-                            <Icon
-                              icon="solar:trash-bin-trash-linear"
-                              width="14"
-                              height="14"
-                            />
-                            Hapus
-                          </button>
-                        </td>
+                        {hasRowActions && (
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={(e) => openEditModal(row, e)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
+                              >
+                                <Icon icon="solar:pen-linear" width="14" height="14" />
+                                Edit
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={(e) => openDeleteConfirm(row, e)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
+                              >
+                                <Icon
+                                  icon="solar:trash-bin-trash-linear"
+                                  width="14"
+                                  height="14"
+                                />
+                                Hapus
+                              </button>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -1063,7 +1094,7 @@ export default function WarehouseComplexIndexPage() {
         </div>
 
         {/* Modal Form Tambah / Edit */}
-        {formOpen && (
+        {(canCreate || canEdit) && formOpen && (
           <div
             onClick={() => !submitting && setFormOpen(false)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -1096,10 +1127,11 @@ export default function WarehouseComplexIndexPage() {
                     <input
                       type="text"
                       required
+                      disabled={isComplexHead}
                       value={form.code}
                       onChange={(e) => setForm({ ...form, code: e.target.value })}
                       placeholder="Contoh: KMP-BDR-01"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 uppercase font-mono"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 uppercase font-mono disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </div>
 
@@ -1146,6 +1178,7 @@ export default function WarehouseComplexIndexPage() {
                   <AsyncSearchableSelect
                     label="Kancab BULOG"
                     required
+                    disabled={isComplexHead}
                     placeholder="Pilih Kancab BULOG..."
                     searchPlaceholder="Ketik kode atau nama kancab..."
                     emptyText="Kancab BULOG tidak ditemukan."
@@ -1165,6 +1198,7 @@ export default function WarehouseComplexIndexPage() {
 
                   <AsyncSearchableSelect
                     label="Kepala Kompleks (Opsional)"
+                    disabled={isComplexHead}
                     placeholder="Pilih penanggung jawab..."
                     searchPlaceholder="Ketik nama, username, atau email..."
                     emptyText="User tidak ditemukan."
@@ -1343,7 +1377,7 @@ export default function WarehouseComplexIndexPage() {
         )}
 
         {/* Modal Konfirmasi Hapus Custom */}
-        {deleteTarget && (
+        {canDelete && deleteTarget && (
           <div
             onClick={() => !deleting && setDeleteTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -1448,7 +1482,7 @@ export default function WarehouseComplexIndexPage() {
                 </button>
               </div>
 
-              {/* Informasi Utama Kompleks (Layout Blok Vertikal Anti-Tabrakan) */}
+              {/* Informasi Utama Kompleks */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs border-t border-slate-100 dark:border-slate-800 pt-3.5">
                 <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
                   <div className="text-[11px] text-slate-400">Kancab BULOG</div>
@@ -1564,7 +1598,7 @@ export default function WarehouseComplexIndexPage() {
                   </div>
 
                   <a
-                    href={`/super-admin/warehouse-units?complex_id=${detailRow.id}`}
+                    href={`${basePath}/warehouse-units?complex_id=${detailRow.id}`}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
                   >
                     Kelola Unit Gudang
@@ -1719,18 +1753,20 @@ export default function WarehouseComplexIndexPage() {
 
               {/* Footer Actions */}
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    const target = detailRow;
-                    setDetailRow(null);
-                    setSelectedUnitDetail(null);
-                    openEditModal(target, e);
-                  }}
-                  className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
-                >
-                  Edit Kompleks
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      const target = detailRow;
+                      setDetailRow(null);
+                      setSelectedUnitDetail(null);
+                      openEditModal(target, e);
+                    }}
+                    className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
+                  >
+                    Edit Kompleks
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
