@@ -1,9 +1,10 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, useContext } from "react";
 import { Icon } from "@iconify/react";
 import DashboardLayout from "../../../components/layout/DashboardLayout";
 import api from "../../../services/api";
+import { AuthContext } from "../../../context/AuthContext";
 
 const ENDPOINT = "/bast-documents";
 
@@ -572,6 +573,20 @@ const EMPTY_FORM = {
 };
 
 export default function BastDocumentIndexPage() {
+  const { permissions } = useContext(AuthContext);
+  const { canCreate, canEdit, canDelete, canApprove } =
+    permissions.getModuleAccess("bast_documents");
+  const isQc = Boolean(permissions?.isQc);
+  const isWeighClerk = Boolean(permissions?.isWeighClerk);
+  const isSecurity = Boolean(permissions?.isSecurity);
+  const isUnitScoped = Boolean(permissions?.scopedUnitId);
+
+  const canCreateDoc = Boolean(canCreate && !isQc && !isSecurity);
+  const canEditDoc = Boolean(canEdit && !isQc && !isSecurity);
+  const canDeleteDoc = Boolean(canDelete && !isQc && !isSecurity);
+  const canApproveDoc = Boolean(canApprove && !isQc && !isSecurity);
+  const canPrintDoc = !isSecurity;
+
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -859,7 +874,7 @@ export default function BastDocumentIndexPage() {
   // Cetak / Download Dokumen BAST
   const handlePrintBastDoc = async (row, e) => {
     e?.stopPropagation();
-    if (!row) return;
+    if (!row || !canPrintDoc) return;
     setPrintingId(row.id);
 
     try {
@@ -879,6 +894,7 @@ export default function BastDocumentIndexPage() {
   // Buka Modal Upload Dokumen TTD Kagud
   const openApproveUploadModal = (row, e) => {
     e?.stopPropagation();
+    if (!canApproveDoc) return;
     setApproveTarget(row);
     setSignedFile(null);
     setApprovalNotes(row.approval_notes || "");
@@ -887,7 +903,7 @@ export default function BastDocumentIndexPage() {
   // Submit File TTD Kagud -> PATCH /:id/approve
   const handleConfirmUploadApproval = async (e) => {
     e.preventDefault();
-    if (!approveTarget) return;
+    if (!approveTarget || !canApproveDoc) return;
 
     if (!signedFile) {
       setFeedback({
@@ -939,7 +955,7 @@ export default function BastDocumentIndexPage() {
   // Terbitkan Resmi Dokumen BAST (POST /:id/issue)
   const handleIssueDocument = async (row, e) => {
     e?.stopPropagation();
-    if (!row) return;
+    if (!row || !canApproveDoc) return;
     const docNo = resolveBastNumber(row);
     setIssuingId(row.id);
     setFeedback({ type: "", message: "" });
@@ -995,11 +1011,12 @@ export default function BastDocumentIndexPage() {
   }, [form.items]);
 
   const openAddModal = () => {
+    if (!canCreateDoc) return;
     setEditingId(null);
     setForm({
       ...EMPTY_FORM,
       bast_date: toDateOnlyInput(),
-      warehouse_unit_id: unitFilterId || "",
+      warehouse_unit_id: unitFilterId || permissions?.scopedUnitId || "",
       warehouse_unit_name: unitFilterName || "",
       counterparty_id: counterpartyFilterId || "",
       counterparty_name: counterpartyFilterName || "",
@@ -1011,6 +1028,7 @@ export default function BastDocumentIndexPage() {
 
   const openEditModal = (row, e) => {
     e?.stopPropagation();
+    if (!canEditDoc) return;
     setEditingId(row.id);
 
     const rawItems = resolveItems(row);
@@ -1200,6 +1218,7 @@ export default function BastDocumentIndexPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (editingId ? !canEditDoc : !canCreateDoc) return;
     setFeedback({ type: "", message: "" });
 
     if (!form.bast_type) {
@@ -1370,11 +1389,12 @@ export default function BastDocumentIndexPage() {
 
   const openDeleteConfirm = (row, e) => {
     e?.stopPropagation();
+    if (!canDeleteDoc) return;
     setDeleteTarget(row);
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !canDeleteDoc) return;
     const label = resolveBastNumber(deleteTarget);
 
     setDeleting(true);
@@ -1405,6 +1425,23 @@ export default function BastDocumentIndexPage() {
   const endIndex = Math.min(page * limit, totalItems);
   const detailItems = resolveItems(detailRow);
   const detailSignedDocUrl = resolveSignedDocUrl(detailRow);
+  const hasAnyRowAction = canApproveDoc || canEditDoc || canDeleteDoc || isSecurity;
+
+  const pageTitleSuffix = isQc
+    ? " — Tinjauan Mutu BAST"
+    : isWeighClerk
+    ? " — Pencatatan Timbang BAST"
+    : isSecurity
+    ? " — Monitoring Serah Terima"
+    : "";
+
+  const pageDescription = isQc
+    ? "Tinjau dokumen Berita Acara Serah Terima (BAST) terkait pemeriksaan mutu komoditas dan cetak dokumen bila diperlukan."
+    : isWeighClerk
+    ? "Buat dan kelola draf Berita Acara Serah Terima (BAST) beserta kuantitas kg & karung, lalu cetak formulir."
+    : isSecurity
+    ? "Pantau daftar dokumen BAST, pihak penyerah & penerima, rekanan, serta status penerbitan dokumen."
+    : "Buat Berita Acara Serah Terima (BAST), cetak formulir untuk TTD Kepala Gudang (Kagud), unggah kembali hasil scan, dan terbitkan resmi (ISSUED).";
 
   return (
     <DashboardLayout>
@@ -1447,10 +1484,10 @@ export default function BastDocumentIndexPage() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-white">
-              Dokumen BAST
+              Dokumen BAST{pageTitleSuffix}
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              Buat Berita Acara Serah Terima (BAST), cetak formulir untuk TTD Kepala Gudang (Kagud), unggah kembali hasil scan, dan terbitkan resmi (ISSUED).
+              {pageDescription}
             </p>
           </div>
 
@@ -1470,14 +1507,16 @@ export default function BastDocumentIndexPage() {
               Refresh
             </button>
 
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
-            >
-              <Icon icon="solar:add-circle-linear" width="17" height="17" />
-              Buat Dokumen BAST
-            </button>
+            {canCreateDoc && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
+              >
+                <Icon icon="solar:add-circle-linear" width="17" height="17" />
+                Buat Dokumen BAST
+              </button>
+            )}
           </div>
         </div>
 
@@ -1599,23 +1638,25 @@ export default function BastDocumentIndexPage() {
                 />
               </div>
 
-              <div className="w-44">
-                <AsyncSearchableSelect
-                  placeholder="Filter Unit Gudang..."
-                  searchPlaceholder="Cari unit..."
-                  emptyText="Unit tidak ditemukan."
-                  value={unitFilterId}
-                  selectedLabel={unitFilterName}
-                  fetchOptions={fetchFilterWarehouseUnits}
-                  onSelectOption={(opt) => {
-                    setUnitFilterId(opt ? String(opt.id) : "");
-                    setUnitFilterName(opt ? opt.name || opt.code || "" : "");
-                    setPage(1);
-                  }}
-                  getOptionLabel={(opt) => opt.name}
-                  getOptionSubLabel={(opt) => opt.code}
-                />
-              </div>
+              {!isUnitScoped && (
+                <div className="w-44">
+                  <AsyncSearchableSelect
+                    placeholder="Filter Unit Gudang..."
+                    searchPlaceholder="Cari unit..."
+                    emptyText="Unit tidak ditemukan."
+                    value={unitFilterId}
+                    selectedLabel={unitFilterName}
+                    fetchOptions={fetchFilterWarehouseUnits}
+                    onSelectOption={(opt) => {
+                      setUnitFilterId(opt ? String(opt.id) : "");
+                      setUnitFilterName(opt ? opt.name || opt.code || "" : "");
+                      setPage(1);
+                    }}
+                    getOptionLabel={(opt) => opt.name}
+                    getOptionSubLabel={(opt) => opt.code}
+                  />
+                </div>
+              )}
 
               <div className="w-44">
                 <AsyncSearchableSelect
@@ -1681,7 +1722,9 @@ export default function BastDocumentIndexPage() {
             </div>
           ) : rows.length === 0 ? (
             <div className="py-14 text-center text-sm text-slate-400">
-              Belum ada data Dokumen BAST. Klik &ldquo;Buat Dokumen BAST&rdquo; untuk membuat data baru.
+              {canCreateDoc
+                ? 'Belum ada data Dokumen BAST. Klik "Buat Dokumen BAST" untuk membuat data baru.'
+                : "Belum ada data Dokumen BAST."}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -1696,7 +1739,7 @@ export default function BastDocumentIndexPage() {
                     <th className="py-3 px-4">Kuantitas</th>
                     <th className="py-3 px-4">Dokumen TTD Kagud</th>
                     <th className="py-3 px-4">Status / Approval</th>
-                    <th className="py-3 px-4 text-right">Aksi</th>
+                    {hasAnyRowAction && <th className="py-3 px-4 text-right">Aksi</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -1763,22 +1806,25 @@ export default function BastDocumentIndexPage() {
                           className="py-3.5 px-4 whitespace-nowrap"
                         >
                           <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={printingId === row.id}
-                              onClick={(e) => handlePrintBastDoc(row, e)}
-                              title="Cetak / Download BAST untuk ditandatangani Kagud"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
-                            >
-                              <Icon
-                                icon="solar:printer-linear"
-                                width="14"
-                                height="14"
-                              />
-                              {printingId === row.id ? "..." : "BAST"}
-                            </button>
+                            {canPrintDoc && (
+                              <button
+                                type="button"
+                                disabled={printingId === row.id}
+                                onClick={(e) => handlePrintBastDoc(row, e)}
+                                title="Cetak / Download BAST untuk ditandatangani Kagud"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                              >
+                                <Icon
+                                  icon="solar:printer-linear"
+                                  width="14"
+                                  height="14"
+                                />
+                                {printingId === row.id ? "..." : "BAST"}
+                              </button>
+                            )}
 
-                            {approvalStatus === "PENDING" &&
+                            {canApproveDoc &&
+                            approvalStatus === "PENDING" &&
                             status !== "CANCELLED" ? (
                               <button
                                 type="button"
@@ -1807,6 +1853,10 @@ export default function BastDocumentIndexPage() {
                                 />
                                 File TTD
                               </a>
+                            ) : isSecurity ? (
+                              <span className="text-[11px] text-slate-400">
+                                -
+                              </span>
                             ) : null}
                           </div>
                         </td>
@@ -1830,54 +1880,75 @@ export default function BastDocumentIndexPage() {
                             </span>
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
-                          {approvalStatus === "APPROVED" &&
-                            status === "DRAFT" && (
+                        {hasAnyRowAction && (
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                            {canApproveDoc &&
+                              approvalStatus === "APPROVED" &&
+                              status === "DRAFT" && (
+                                <button
+                                  type="button"
+                                  disabled={issuingId === row.id}
+                                  onClick={(e) => handleIssueDocument(row, e)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                                >
+                                  <Icon
+                                    icon="solar:check-read-linear"
+                                    width="14"
+                                    height="14"
+                                  />
+                                  {issuingId === row.id ? "..." : "Terbitkan"}
+                                </button>
+                              )}
+
+                            {canEditDoc && status === "DRAFT" && (
                               <button
                                 type="button"
-                                disabled={issuingId === row.id}
-                                onClick={(e) => handleIssueDocument(row, e)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                                onClick={(e) => openEditModal(row, e)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
                               >
                                 <Icon
-                                  icon="solar:check-read-linear"
+                                  icon="solar:pen-linear"
                                   width="14"
                                   height="14"
                                 />
-                                {issuingId === row.id ? "..." : "Terbitkan"}
+                                Edit
                               </button>
                             )}
 
-                          {status === "DRAFT" && (
-                            <button
-                              type="button"
-                              onClick={(e) => openEditModal(row, e)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
-                            >
-                              <Icon
-                                icon="solar:pen-linear"
-                                width="14"
-                                height="14"
-                              />
-                              Edit
-                            </button>
-                          )}
+                            {canDeleteDoc && status !== "ISSUED" && (
+                              <button
+                                type="button"
+                                onClick={(e) => openDeleteConfirm(row, e)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
+                              >
+                                <Icon
+                                  icon="solar:trash-bin-trash-linear"
+                                  width="14"
+                                  height="14"
+                                />
+                                Hapus
+                              </button>
+                            )}
 
-                          {status !== "ISSUED" && (
-                            <button
-                              type="button"
-                              onClick={(e) => openDeleteConfirm(row, e)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
-                            >
-                              <Icon
-                                icon="solar:trash-bin-trash-linear"
-                                width="14"
-                                height="14"
-                              />
-                              Hapus
-                            </button>
-                          )}
-                        </td>
+                            {isSecurity && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openDetailModal(row);
+                                }}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+                              >
+                                <Icon
+                                  icon="solar:eye-linear"
+                                  width="14"
+                                  height="14"
+                                />
+                                Detail
+                              </button>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -1944,8 +2015,8 @@ export default function BastDocumentIndexPage() {
           </div>
         </div>
 
-        {/* Modal Upload Dokumen TTD Kagud -> approval_status APPROVED (z-[55] di depan detail) */}
-        {approveTarget && (
+        {/* Modal Upload Dokumen TTD Kagud -> approval_status APPROVED */}
+        {canApproveDoc && approveTarget && (
           <div
             onClick={() => !uploadingApproval && setApproveTarget(null)}
             className="fixed inset-0 z-[55] flex items-center justify-center bg-black/45 p-4"
@@ -2085,7 +2156,7 @@ export default function BastDocumentIndexPage() {
         )}
 
         {/* Modal Form Tambah / Edit */}
-        {formOpen && (
+        {(canCreateDoc || canEditDoc) && formOpen && (
           <div
             onClick={() => !submitting && setFormOpen(false)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -2590,7 +2661,7 @@ export default function BastDocumentIndexPage() {
         )}
 
         {/* Modal Konfirmasi Hapus Custom */}
-        {deleteTarget && (
+        {canDeleteDoc && deleteTarget && (
           <div
             onClick={() => !deleting && setDeleteTarget(null)}
             className="fixed inset-0 z-[55] flex items-center justify-center bg-black/45 p-4"
@@ -2701,93 +2772,99 @@ export default function BastDocumentIndexPage() {
               </div>
 
               {/* Banner Alur Dokumen TTD Kagud */}
-              <div className="p-3.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                    Dokumen Berita Acara &amp; Persetujuan Kepala Gudang (Kagud)
+              {(canPrintDoc || detailSignedDocUrl) && (
+                <div className="p-3.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                      Dokumen Berita Acara &amp; Persetujuan Kepala Gudang (Kagud)
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {detailSignedDocUrl
+                        ? `Dokumen terunggah: ${
+                            detailRow.approved_doc_name || "Dokumen BAST TTD Kagud"
+                          }`
+                        : "Cetak BAST, minta TTD Kagud, lalu unggah kembali untuk approval."}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-500">
-                    {detailSignedDocUrl
-                      ? `Dokumen terunggah: ${
-                          detailRow.approved_doc_name || "Dokumen BAST TTD Kagud"
-                        }`
-                      : "Cetak BAST, minta TTD Kagud, lalu unggah kembali untuk approval."}
-                  </div>
-                </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={printingId === detailRow.id}
-                    onClick={(e) => handlePrintBastDoc(detailRow, e)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 cursor-pointer"
-                  >
-                    <Icon
-                      icon="solar:printer-linear"
-                      width="15"
-                      height="15"
-                    />
-                    Cetak / PDF BAST
-                  </button>
-
-                  {detailSignedDocUrl && (
-                    <a
-                      href={detailSignedDocUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
-                    >
-                      <Icon
-                        icon="solar:document-check-linear"
-                        width="15"
-                        height="15"
-                      />
-                      Lihat File TTD
-                    </a>
-                  )}
-
-                  {String(
-                    detailRow.approval_status || "PENDING"
-                  ).toUpperCase() === "PENDING" &&
-                    String(detailRow.status || "DRAFT").toUpperCase() !==
-                      "CANCELLED" && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canPrintDoc && (
                       <button
                         type="button"
-                        onClick={(e) => openApproveUploadModal(detailRow, e)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 cursor-pointer"
+                        disabled={printingId === detailRow.id}
+                        onClick={(e) => handlePrintBastDoc(detailRow, e)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 cursor-pointer"
                       >
                         <Icon
-                          icon="solar:upload-minimalistic-linear"
+                          icon="solar:printer-linear"
                           width="15"
                           height="15"
                         />
-                        Upload TTD Kagud
+                        Cetak / PDF BAST
                       </button>
                     )}
 
-                  {String(
-                    detailRow.approval_status || "PENDING"
-                  ).toUpperCase() === "APPROVED" &&
-                    String(detailRow.status || "DRAFT").toUpperCase() ===
-                      "DRAFT" && (
-                      <button
-                        type="button"
-                        disabled={issuingId === detailRow.id}
-                        onClick={(e) => handleIssueDocument(detailRow, e)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                    {detailSignedDocUrl && (
+                      <a
+                        href={detailSignedDocUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
                       >
                         <Icon
-                          icon="solar:check-read-linear"
+                          icon="solar:document-check-linear"
                           width="15"
                           height="15"
                         />
-                        {issuingId === detailRow.id
-                          ? "Menerbitkan..."
-                          : "Terbitkan BAST"}
-                      </button>
+                        Lihat File TTD
+                      </a>
                     )}
+
+                    {canApproveDoc &&
+                      String(
+                        detailRow.approval_status || "PENDING"
+                      ).toUpperCase() === "PENDING" &&
+                      String(detailRow.status || "DRAFT").toUpperCase() !==
+                        "CANCELLED" && (
+                        <button
+                          type="button"
+                          onClick={(e) => openApproveUploadModal(detailRow, e)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 cursor-pointer"
+                        >
+                          <Icon
+                            icon="solar:upload-minimalistic-linear"
+                            width="15"
+                            height="15"
+                          />
+                          Upload TTD Kagud
+                        </button>
+                      )}
+
+                    {canApproveDoc &&
+                      String(
+                        detailRow.approval_status || "PENDING"
+                      ).toUpperCase() === "APPROVED" &&
+                      String(detailRow.status || "DRAFT").toUpperCase() ===
+                        "DRAFT" && (
+                        <button
+                          type="button"
+                          disabled={issuingId === detailRow.id}
+                          onClick={(e) => handleIssueDocument(detailRow, e)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Icon
+                            icon="solar:check-read-linear"
+                            width="15"
+                            height="15"
+                          />
+                          {issuingId === detailRow.id
+                            ? "Menerbitkan..."
+                            : "Terbitkan BAST"}
+                        </button>
+                      )}
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs border-t border-slate-100 dark:border-slate-800 pt-3.5">
                 <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
@@ -2940,20 +3017,21 @@ export default function BastDocumentIndexPage() {
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                {String(detailRow.status || "DRAFT").toUpperCase() ===
-                  "DRAFT" && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      const target = detailRow;
-                      setDetailRow(null);
-                      openEditModal(target, e);
-                    }}
-                    className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
-                  >
-                    Edit BAST
-                  </button>
-                )}
+                {canEditDoc &&
+                  String(detailRow.status || "DRAFT").toUpperCase() ===
+                    "DRAFT" && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        const target = detailRow;
+                        setDetailRow(null);
+                        openEditModal(target, e);
+                      }}
+                      className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
+                    >
+                      Edit BAST
+                    </button>
+                  )}
                 <button
                   type="button"
                   onClick={() => setDetailRow(null)}

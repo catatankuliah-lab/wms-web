@@ -1,9 +1,10 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, useContext } from "react";
 import { Icon } from "@iconify/react";
 import DashboardLayout from "../../../components/layout/DashboardLayout";
 import api from "../../../services/api";
+import { AuthContext } from "../../../context/AuthContext";
 
 const ENDPOINT = "/stock-batches";
 
@@ -285,6 +286,11 @@ function AsyncSearchableSelect({
 }
 
 export default function StockBatchIndexPage() {
+  const { permissions } = useContext(AuthContext);
+  const isQc = Boolean(permissions?.isQc);
+  const isWeighClerk = Boolean(permissions?.isWeighClerk);
+  const isSecurity = Boolean(permissions?.isSecurity);
+
   const initialStapelFilter = useMemo(() => {
     if (typeof window === "undefined") return "";
     const params = new URLSearchParams(window.location.search);
@@ -455,20 +461,42 @@ export default function StockBatchIndexPage() {
     let totalKg = 0;
     let totalBags = 0;
     let availableCount = 0;
+    let holdOrRejectedCount = 0;
 
     for (const r of rows) {
       totalKg += Number(r.qty_kg || 0);
       totalBags += Number(r.qty_bags || 0);
-      if (String(r.status || "").toUpperCase() === "AVAILABLE") {
+      const st = String(r.status || "").toUpperCase();
+      const qs = String(r.quality_status || "").toUpperCase();
+      if (st === "AVAILABLE") {
         availableCount += 1;
+      }
+      if (qs === "HOLD" || qs === "REJECTED") {
+        holdOrRejectedCount += 1;
       }
     }
 
-    return { totalKg, totalBags, availableCount };
+    return { totalKg, totalBags, availableCount, holdOrRejectedCount };
   }, [rows]);
 
   const startIndex = totalItems === 0 ? 0 : (page - 1) * limit + 1;
   const endIndex = Math.min(page * limit, totalItems);
+
+  const pageTitleSuffix = isQc
+    ? " — Pemantauan Mutu Batch"
+    : isWeighClerk
+    ? " — Cek Stok & Timbang Batch"
+    : isSecurity
+    ? " — Monitoring Batch Gudang"
+    : "";
+
+  const pageDescription = isQc
+    ? "Pantau status mutu (PASSED/HOLD/REJECTED), tanggal masuk & kadaluarsa (FEFO/FIFO), serta kondisi batch per stapel."
+    : isWeighClerk
+    ? "Pantau sisa berat (kg) & karung per batch serta kesiapan alokasi keluar (FEFO/FIFO) untuk proses penimbangan."
+    : isSecurity
+    ? "Pantau lokasi stapel, komoditas, dan status batch stok yang tersimpan di area gudang."
+    : "Pantau stok per batch/lot komoditas yang terbentuk dan bergerak dari transaksi pemasukan (Inbound) serta pengeluaran (Outbound).";
 
   return (
     <DashboardLayout>
@@ -477,10 +505,10 @@ export default function StockBatchIndexPage() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-white">
-              Batch Stok
+              Batch Stok{pageTitleSuffix}
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              Pantau stok per batch/lot komoditas yang terbentuk dan bergerak dari transaksi pemasukan (Inbound) serta pengeluaran (Outbound).
+              {pageDescription}
             </p>
           </div>
 
@@ -516,7 +544,9 @@ export default function StockBatchIndexPage() {
               {totalItems.toLocaleString("id-ID")}
             </div>
             <div className="text-[11px] text-slate-400 mt-0.5">
-              {pageSummary.availableCount.toLocaleString("id-ID")} batch AVAILABLE di halaman ini
+              {isQc
+                ? `${pageSummary.holdOrRejectedCount.toLocaleString("id-ID")} batch HOLD/REJECTED di halaman ini`
+                : `${pageSummary.availableCount.toLocaleString("id-ID")} batch AVAILABLE di halaman ini`}
             </div>
           </div>
 
@@ -620,18 +650,20 @@ export default function StockBatchIndexPage() {
               </div>
 
               {/* Toggle Siap Keluar (available_only) */}
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
-                <input
-                  type="checkbox"
-                  checked={availableOnly}
-                  onChange={(e) => {
-                    setAvailableOnly(e.target.checked);
-                    setPage(1);
-                  }}
-                  className="w-3.5 h-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                />
-                <span>Siap Keluar</span>
-              </label>
+              {!isSecurity && (
+                <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer select-none px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900">
+                  <input
+                    type="checkbox"
+                    checked={availableOnly}
+                    onChange={(e) => {
+                      setAvailableOnly(e.target.checked);
+                      setPage(1);
+                    }}
+                    className="w-3.5 h-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <span>Siap Keluar</span>
+                </label>
+              )}
 
               <div className="w-44">
                 <AsyncSearchableSelect

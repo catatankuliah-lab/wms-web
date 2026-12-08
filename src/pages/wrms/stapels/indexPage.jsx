@@ -11,7 +11,7 @@ import {
 import { Icon } from "@iconify/react";
 import DashboardLayout from "../../../components/layout/DashboardLayout";
 import api from "../../../services/api";
-import { AuthContext, ROLE_BASE_PATHS } from "../../../context/AuthContext";
+import { AuthContext } from "../../../context/AuthContext";
 
 const ENDPOINT = "/stapels";
 const LAYER_COLS = 20;
@@ -231,27 +231,29 @@ const buildBagAssignments = (currentBags, batches = [], stapel = {}) => {
     ? batches.filter((b) => Number(b.qty_bags ?? b.remaining_qty_bags ?? 0) > 0)
     : [];
 
+  const firstBatch = activeBatches[0] || null;
+
   const fallbackOrigin = pickText(
     stapel,
-    ["counterparty.name", "supplier.name", "origin_name", "origin"],
-    "Pengiriman Umum"
+    ["counterparty.name", "supplier.name"],
+    "Stok Awal / Tanpa Batch"
   );
   const fallbackOriginKey = pickText(
     stapel,
-    ["counterparty_id", "counterparty.id", "origin_id"],
-    fallbackOrigin
+    ["counterparty_id", "counterparty.id"],
+    "UNASSIGNED_STOCK"
   );
-  const fallbackCommodityDesc = pickText(
-    stapel,
-    [
-      "commodity.description",
-      "commodity.desc",
-      "commodity.name",
-      "commodity_description",
-      "commodity_name"
-    ],
-    "Komoditas Gudang"
-  );
+  const fallbackCommodityDesc = firstBatch
+    ? pickText(
+        firstBatch,
+        ["commodity.name", "commodity_name"],
+        "Stok Awal Gudang"
+      )
+    : pickText(
+        stapel,
+        ["commodity.name", "commodity_name"],
+        "Stok Awal Gudang"
+      );
 
   const slots = [];
   const legendMap = new Map();
@@ -328,7 +330,18 @@ const buildBagAssignments = (currentBags, batches = [], stapel = {}) => {
   }
 
   while (slots.length < currentBags) {
-    const theme = getOriginTheme(fallbackOriginKey);
+    const theme =
+      fallbackOriginKey === "UNASSIGNED_STOCK"
+        ? {
+            key: "slate",
+            top: "#94a3b8",
+            left: "#64748b",
+            right: "#475569",
+            boxClass: "bg-slate-400 border-slate-500 text-white",
+            dotClass: "bg-slate-400"
+          }
+        : getOriginTheme(fallbackOriginKey);
+
     if (!legendMap.has(fallbackOriginKey)) {
       legendMap.set(fallbackOriginKey, {
         key: fallbackOriginKey,
@@ -382,6 +395,28 @@ function StapelVisualizer({ stapel, batches = [] }) {
   );
   const activeFrontRows = Math.ceil(bagsInActiveLayer / LAYER_COLS);
 
+  const getSlotMeta = (bagIndexZeroBased) => {
+    const meta = bagSlots[bagIndexZeroBased];
+    if (!meta) {
+      return {
+        originName: "Stok Awal / Tanpa Batch",
+        commodityDesc: "Stok Awal Gudang",
+        batchCode: "",
+        theme: ORIGIN_PALETTES[0]
+      };
+    }
+    return meta;
+  };
+
+  const formatBagTooltip = (bagNumber, extraPos, isFilled, meta) => {
+    if (!isFilled) {
+      return `Karung #${bagNumber} (${extraPos}) — Slot Kosong`;
+    }
+    const batchPart = meta.batchCode ? ` • Batch: ${meta.batchCode}` : "";
+    return `${meta.commodityDesc} • Asal Pengiriman: ${meta.originName}${batchPart} (${extraPos})`;
+  };
+
+  // Grid 20x20 khusus untuk Tampak Atas
   const topCells = useMemo(() => {
     const cells = [];
     for (let d = 0; d < LAYER_DEPTH; d += 1) {
@@ -404,6 +439,7 @@ function StapelVisualizer({ stapel, batches = [] }) {
     return cells;
   }, [activeLayer, bagsInActiveLayer, layerStartBag, bagSlots]);
 
+  // Tampak Depan / Belakang: 20 kotak penuh, warna sesuai asal pengiriman isi baris aktif
   const frontBackLineBoxes = useMemo(() => {
     const frontRowStart = Math.max(0, activeFrontRows - 1) * LAYER_COLS;
     const frontRowCount = Math.max(
@@ -428,6 +464,7 @@ function StapelVisualizer({ stapel, batches = [] }) {
     return { list, frontRowCount, activeRowNum: Math.max(1, activeFrontRows) };
   }, [viewMode, bagsInActiveLayer, activeFrontRows, layerStartBag, bagSlots]);
 
+  // Tampak Kiri / Kanan: 20 kotak penuh, warna sesuai asal pengiriman pada kedalaman aktif
   const leftRightFullBoxes = useMemo(() => {
     const filledOnSide = Math.min(LAYER_DEPTH, activeFrontRows);
 
@@ -448,6 +485,7 @@ function StapelVisualizer({ stapel, batches = [] }) {
     return { list, filledOnSide };
   }, [viewMode, activeFrontRows, layerStartBag, bagSlots]);
 
+  // Susunan isometrik kotak karung (1 kotak = 1 karung) pada layer aktif
   const isoBoxes = useMemo(() => {
     const cx = 320;
     const baseY = 90;
@@ -502,6 +540,7 @@ function StapelVisualizer({ stapel, batches = [] }) {
 
   return (
     <div className="p-4 rounded-2xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 space-y-3">
+      {/* Header & Switcher Sudut Pandang */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
@@ -545,6 +584,27 @@ function StapelVisualizer({ stapel, batches = [] }) {
         </div>
       </div>
 
+      {/* Legenda Warna Asal Pengiriman */}
+      {legends.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 text-[11px]">
+          <span className="font-semibold text-slate-500 dark:text-slate-400 mr-1">
+            Asal Pengiriman:
+          </span>
+          {legends.map((item) => (
+            <span
+              key={item.key}
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-medium"
+            >
+              <span
+                className={`w-2.5 h-2.5 rounded-[2px] shrink-0 ${item.theme.dotClass}`}
+              />
+              <span>{item.label}</span>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Selector Layer (Susun ke Atas) */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 text-[11px]">
         <span className="font-semibold text-slate-600 dark:text-slate-300">
           Pilih Layer (Susun ke Atas):
@@ -579,6 +639,7 @@ function StapelVisualizer({ stapel, batches = [] }) {
         </div>
       </div>
 
+      {/* Area Render per Sudut Pandang */}
       {viewMode === "ISOMETRIC" ? (
         <div className="flex flex-col sm:flex-row items-center gap-4">
           <svg
@@ -999,9 +1060,14 @@ export default function StapelIndexPage() {
   const { permissions } = useContext(AuthContext);
   const { canCreate, canEdit, canDelete } =
     permissions.getModuleAccess("stapels");
-  const hasRowActions = canEdit || canDelete;
-  const isUnitScoped = Boolean(permissions?.scopedUnitId);
-  const basePath = ROLE_BASE_PATHS[permissions.role] || "/super-admin";
+  const isQc = Boolean(permissions?.isQc);
+  const isWeighClerk = Boolean(permissions?.isWeighClerk);
+  const isSecurity = Boolean(permissions?.isSecurity);
+
+  const canCreateStapel = Boolean(canCreate && !isQc && !isWeighClerk && !isSecurity);
+  const canEditStapel = Boolean(canEdit && !isQc && !isWeighClerk && !isSecurity);
+  const canDeleteStapel = Boolean(canDelete && !isQc && !isWeighClerk && !isSecurity);
+  const hasRowActionColumn = canEditStapel || canDeleteStapel;
 
   const initialZoneFilter = useMemo(() => {
     if (typeof window === "undefined") return "";
@@ -1134,7 +1200,7 @@ export default function StapelIndexPage() {
       const [detailRes, batchesRes] = await Promise.allSettled([
         api.get(`${ENDPOINT}/${row.id}`),
         api.get("/stock-batches", {
-          params: { stapel_id: row.id, page: 1, limit: 100 }
+          params: { stapel_id: row.id, page: 1, limit: 200 }
         })
       ]);
 
@@ -1244,7 +1310,7 @@ export default function StapelIndexPage() {
   );
 
   const openAddModal = () => {
-    if (!canCreate) return;
+    if (!canCreateStapel) return;
     setEditingId(null);
     setForm({
       ...EMPTY_FORM,
@@ -1257,7 +1323,7 @@ export default function StapelIndexPage() {
 
   const openEditModal = (row, e) => {
     e?.stopPropagation();
-    if (!canEdit) return;
+    if (!canEditStapel) return;
     setEditingId(row.id);
 
     setForm({
@@ -1309,7 +1375,7 @@ export default function StapelIndexPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (editingId ? !canEdit : !canCreate) return;
+    if (editingId ? !canEditStapel : !canCreateStapel) return;
     setFeedback({ type: "", message: "" });
 
     if (!form.zone_id) {
@@ -1375,12 +1441,12 @@ export default function StapelIndexPage() {
 
   const openDeleteConfirm = (row, e) => {
     e?.stopPropagation();
-    if (!canDelete) return;
+    if (!canDeleteStapel) return;
     setDeleteTarget(row);
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget || !canDelete) return;
+    if (!deleteTarget || !canDeleteStapel) return;
     const label = pickText(deleteTarget, ["name", "code"], "data ini");
 
     setDeleting(true);
@@ -1409,6 +1475,22 @@ export default function StapelIndexPage() {
 
   const startIndex = totalItems === 0 ? 0 : (page - 1) * limit + 1;
   const endIndex = Math.min(page * limit, totalItems);
+
+  const pageTitleSuffix = isQc
+    ? " — Pemantauan Mutu & Tumpukan"
+    : isWeighClerk
+    ? " — Kapasitas & Stok Stapel"
+    : isSecurity
+    ? " — Monitoring Denah Stapel"
+    : "";
+
+  const pageDescription = isQc
+    ? "Pantau kondisi tumpukan, denah zona, dan visualisasi karung/batch per stapel untuk pemeriksaan mutu."
+    : isWeighClerk
+    ? "Pantau kapasitas maksimal, stok aktif (kg/karung), dan susunan karung per stapel untuk alur timbang & penempatan."
+    : isSecurity
+    ? "Pantau denah tata letak stapel, status tumpukan, dan detail karung di area gudang."
+    : "Kelola slot tumpukan (stapel), denah grid 2D, batas susun, kapasitas maksimal, dan stok aktif per zona.";
 
   return (
     <DashboardLayout>
@@ -1451,12 +1533,10 @@ export default function StapelIndexPage() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-white">
-              Stapel
+              Stapel{pageTitleSuffix}
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              {canCreate || canEdit
-                ? "Kelola slot tumpukan (stapel), denah grid 2D, batas susun, kapasitas maksimal, dan stok aktif per zona."
-                : "Lihat slot tumpukan (stapel), denah grid 2D, kapasitas maksimal, dan stok aktif per zona."}
+              {pageDescription}
             </p>
           </div>
 
@@ -1503,7 +1583,7 @@ export default function StapelIndexPage() {
               Refresh
             </button>
 
-            {canCreate && (
+            {canCreateStapel && (
               <button
                 type="button"
                 onClick={openAddModal}
@@ -1580,27 +1660,25 @@ export default function StapelIndexPage() {
                 ))}
               </div>
 
-              {!isUnitScoped && (
-                <div className="w-48">
-                  <AsyncSearchableSelect
-                    placeholder="Filter Unit Gudang..."
-                    searchPlaceholder="Cari unit..."
-                    emptyText="Unit tidak ditemukan."
-                    value={unitFilterId}
-                    selectedLabel={unitFilterName}
-                    fetchOptions={fetchWarehouseUnits}
-                    onSelectOption={(opt) => {
-                      setUnitFilterId(opt ? String(opt.id) : "");
-                      setUnitFilterName(opt ? opt.name || opt.code || "" : "");
-                      setZoneFilterId("");
-                      setZoneFilterName("");
-                      setPage(1);
-                    }}
-                    getOptionLabel={(opt) => opt.name}
-                    getOptionSubLabel={(opt) => opt.code}
-                  />
-                </div>
-              )}
+              <div className="w-48">
+                <AsyncSearchableSelect
+                  placeholder="Filter Unit Gudang..."
+                  searchPlaceholder="Cari unit..."
+                  emptyText="Unit tidak ditemukan."
+                  value={unitFilterId}
+                  selectedLabel={unitFilterName}
+                  fetchOptions={fetchWarehouseUnits}
+                  onSelectOption={(opt) => {
+                    setUnitFilterId(opt ? String(opt.id) : "");
+                    setUnitFilterName(opt ? opt.name || opt.code || "" : "");
+                    setZoneFilterId("");
+                    setZoneFilterName("");
+                    setPage(1);
+                  }}
+                  getOptionLabel={(opt) => opt.name}
+                  getOptionSubLabel={(opt) => opt.code}
+                />
+              </div>
 
               <div className="w-48">
                 <AsyncSearchableSelect
@@ -1664,7 +1742,7 @@ export default function StapelIndexPage() {
             </div>
           ) : rows.length === 0 ? (
             <div className="py-14 text-center text-sm text-slate-400">
-              {canCreate
+              {canCreateStapel
                 ? 'Belum ada data Stapel. Klik "Tambah Stapel" untuk membuat data baru.'
                 : "Belum ada data Stapel."}
             </div>
@@ -1767,7 +1845,9 @@ export default function StapelIndexPage() {
                     <th className="py-3 px-4">Stok / Kapasitas</th>
                     <th className="py-3 px-4">Utilisasi</th>
                     <th className="py-3 px-4">Status</th>
-                    {hasRowActions && <th className="py-3 px-4 text-right">Aksi</th>}
+                    {hasRowActionColumn && (
+                      <th className="py-3 px-4 text-right">Aksi</th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -1851,19 +1931,23 @@ export default function StapelIndexPage() {
                             {status}
                           </span>
                         </td>
-                        {hasRowActions && (
+                        {hasRowActionColumn && (
                           <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
-                            {canEdit && (
+                            {canEditStapel && (
                               <button
                                 type="button"
                                 onClick={(e) => openEditModal(row, e)}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
                               >
-                                <Icon icon="solar:pen-linear" width="14" height="14" />
+                                <Icon
+                                  icon="solar:pen-linear"
+                                  width="14"
+                                  height="14"
+                                />
                                 Edit
                               </button>
                             )}
-                            {canDelete && (
+                            {canDeleteStapel && (
                               <button
                                 type="button"
                                 onClick={(e) => openDeleteConfirm(row, e)}
@@ -1946,7 +2030,7 @@ export default function StapelIndexPage() {
         </div>
 
         {/* Modal Form Tambah / Edit */}
-        {(canCreate || canEdit) && formOpen && (
+        {(canCreateStapel || canEditStapel) && formOpen && (
           <div
             onClick={() => !submitting && setFormOpen(false)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -2234,7 +2318,7 @@ export default function StapelIndexPage() {
         )}
 
         {/* Modal Konfirmasi Hapus Custom */}
-        {canDelete && deleteTarget && (
+        {canDeleteStapel && deleteTarget && (
           <div
             onClick={() => !deleting && setDeleteTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -2427,13 +2511,29 @@ export default function StapelIndexPage() {
                     </p>
                   </div>
 
-                  <a
-                    href={`${basePath}/stock-batches?stapel_id=${detailRow.id}`}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
-                  >
-                    Lihat Batch Stok
-                    <Icon icon="solar:arrow-right-linear" width="14" height="14" />
-                  </a>
+                  {!isSecurity && (
+                    <a
+                      href={`${
+                        permissions?.role === "QC_OFFICER"
+                          ? "/qc"
+                          : permissions?.role === "WEIGH_CLERK"
+                          ? "/weigh-clerk"
+                          : permissions?.role === "UNIT_HEAD"
+                          ? "/unit-head"
+                          : permissions?.role === "COMPLEX_HEAD"
+                          ? "/complex-head"
+                          : "/super-admin"
+                      }/stock-batches?stapel_id=${detailRow.id}`}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
+                    >
+                      Lihat Batch Stok
+                      <Icon
+                        icon="solar:arrow-right-linear"
+                        width="14"
+                        height="14"
+                      />
+                    </a>
+                  )}
                 </div>
 
                 {loadingBatches ? (
@@ -2491,7 +2591,7 @@ export default function StapelIndexPage() {
 
               {/* Footer Actions */}
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                {canEdit && (
+                {canEditStapel && (
                   <button
                     type="button"
                     onClick={(e) => {

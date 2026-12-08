@@ -412,8 +412,14 @@ export default function StockOpnameIndexPage() {
   const { permissions } = useContext(AuthContext);
   const { canCreate, canEdit, canDelete, canApprove } =
     permissions.getModuleAccess("stock_opnames");
+  const isQc = Boolean(permissions?.isQc);
+  const isWeighClerk = Boolean(permissions?.isWeighClerk);
+  const isSecurity = Boolean(permissions?.isSecurity);
   const isUnitScoped = Boolean(permissions?.scopedUnitId);
   const isComplexScoped = Boolean(permissions?.scopedComplexId);
+
+  const canModifyOpname = Boolean((canCreate || canEdit) && !isSecurity);
+  const canPrintDoc = !isSecurity;
 
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -693,7 +699,7 @@ export default function StockOpnameIndexPage() {
   // Cetak / Print Preview Berita Acara Stock Opname
   const handleDownloadApprovalDoc = async (row, e) => {
     e?.stopPropagation();
-    if (!row) return;
+    if (!row || !canPrintDoc) return;
     setDownloadingId(row.id);
 
     try {
@@ -865,7 +871,7 @@ export default function StockOpnameIndexPage() {
               <td class="meta-val">${escapeHtml(unitName)}</td>
             </tr>
             <tr>
-              <td class="meta-label">Admin Pemroses</td>
+              <td class="meta-label">Petugas Pemroses</td>
               <td class="meta-sep">:</td>
               <td class="meta-val">${escapeHtml(processorName)}</td>
               <td class="meta-label-right">Waktu Posting</td>
@@ -922,7 +928,7 @@ export default function StockOpnameIndexPage() {
 
           <table class="sign-grid">
             <tr>
-              <td>Disiapkan Oleh,<br/>Admin Gudang</td>
+              <td>Disiapkan Oleh,<br/>Petugas Gudang / QC / Timbang</td>
               <td>Mengetahui &amp; Menyetujui,<br/>Kepala Gudang (Kagud)</td>
             </tr>
             <tr>
@@ -979,7 +985,6 @@ export default function StockOpnameIndexPage() {
     }
   };
 
-  // Buka Modal Upload Dokumen TTD Kagud / Proses ACC
   const openApproveUploadModal = (row, e) => {
     e?.stopPropagation();
     if (!canApprove) return;
@@ -990,7 +995,6 @@ export default function StockOpnameIndexPage() {
     setPostImmediatelyInput(false);
   };
 
-  // Submit Keputusan & File TTD Kagud -> field Multer = document_file
   const handleConfirmUploadApproval = async (e) => {
     e.preventDefault();
     if (!approveTarget || !canApprove) return;
@@ -1043,7 +1047,6 @@ export default function StockOpnameIndexPage() {
     }
   };
 
-  // Upload / Ganti File Bukti ACC dari Modal Detail (POST /:id/upload-doc)
   const handleUploadApprovedDoc = async (e) => {
     e.preventDefault();
     if (!detailRow || !docUploadFile || !canApprove) return;
@@ -1060,7 +1063,8 @@ export default function StockOpnameIndexPage() {
       setDocUploadFile(null);
       setFeedback({
         type: "success",
-        message: "Berita Acara Stock Opname bertanda tangan Kagud berhasil diunggah."
+        message:
+          "Berita Acara Stock Opname bertanda tangan Kagud berhasil diunggah."
       });
       await fetchOpnames();
     } catch (err) {
@@ -1076,7 +1080,6 @@ export default function StockOpnameIndexPage() {
     }
   };
 
-  // Posting Penyesuaian Stok (POST /:id/post)
   const openPostModal = (row, e) => {
     e?.stopPropagation();
     if (!canApprove) return;
@@ -1116,7 +1119,6 @@ export default function StockOpnameIndexPage() {
     }
   };
 
-  // Batalkan Dokumen (PATCH /:id/cancel)
   const openCancelModal = (row, e) => {
     e?.stopPropagation();
     if (!canApprove) return;
@@ -1212,7 +1214,7 @@ export default function StockOpnameIndexPage() {
   }, [form.items]);
 
   const openAddModal = () => {
-    if (!canCreate) return;
+    if (!canCreate || isSecurity) return;
     setEditingId(null);
     setForm({
       ...createEmptyForm(),
@@ -1229,7 +1231,7 @@ export default function StockOpnameIndexPage() {
 
   const openEditModal = async (row, e) => {
     e?.stopPropagation();
-    if (!canEdit) return;
+    if (!canEdit || isSecurity) return;
     setEditingId(row.id);
     setFeedback({ type: "", message: "" });
 
@@ -1366,7 +1368,7 @@ export default function StockOpnameIndexPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (editingId ? !canEdit : !canCreate) return;
+    if ((!canCreate && !canEdit) || isSecurity) return;
     setFeedback({ type: "", message: "" });
 
     if (!form.bulog_branch_id) {
@@ -1530,12 +1532,12 @@ export default function StockOpnameIndexPage() {
 
   const openDeleteConfirm = (row, e) => {
     e?.stopPropagation();
-    if (!canDelete) return;
+    if (!canDelete || isSecurity) return;
     setDeleteTarget(row);
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget || !canDelete) return;
+    if (!deleteTarget || !canDelete || isSecurity) return;
     const label = resolveDocNumber(deleteTarget);
 
     setDeleting(true);
@@ -1567,6 +1569,24 @@ export default function StockOpnameIndexPage() {
   const detailItems = resolveItems(detailRow);
   const detailTotals = getOpnameTotals(detailRow);
   const detailSignedDocUrl = resolveSignedDocUrl(detailRow);
+
+  const pageTitleSuffix = isQc
+    ? " — Pemeriksaan Mutu & Fisik"
+    : isWeighClerk
+    ? " — Hitung Fisik & Timbang"
+    : isSecurity
+    ? " — Monitoring Opname Gudang"
+    : "";
+
+  const pageDescription = isQc
+    ? "Catat & periksa hasil hitung fisik stok per batch & stapel, unduh Berita Acara PDF, dan pantau selisih mutu/kuantitas."
+    : isWeighClerk
+    ? "Catat hasil hitung fisik berat (kg) & karung per batch & stapel serta unduh Berita Acara Stock Opname."
+    : isSecurity
+    ? "Pantau daftar dokumen stock opname, status persetujuan, dan rekap hasil hitung fisik di area gudang."
+    : canCreate
+    ? "Catat hasil hitung fisik stok per batch & stapel, cetak Berita Acara untuk TTD Kepala Gudang (Kagud), unggah bukti ACC, lalu posting penyesuaian saldo."
+    : "Review hasil hitung fisik stok per batch & stapel, cetak Berita Acara, serta verifikasi & posting penyesuaian saldo.";
 
   return (
     <DashboardLayout>
@@ -1609,12 +1629,10 @@ export default function StockOpnameIndexPage() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-white">
-              Stock Opname (Hitung Fisik)
+              Stock Opname (Hitung Fisik){pageTitleSuffix}
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              {canCreate
-                ? "Catat hasil hitung fisik stok per batch & stapel, cetak Berita Acara untuk TTD Kepala Gudang (Kagud), unggah bukti ACC, lalu posting penyesuaian saldo."
-                : "Review hasil hitung fisik stok per batch & stapel, cetak Berita Acara, serta verifikasi & posting penyesuaian saldo."}
+              {pageDescription}
             </p>
           </div>
 
@@ -1634,7 +1652,7 @@ export default function StockOpnameIndexPage() {
               Refresh
             </button>
 
-            {canCreate && (
+            {canCreate && !isSecurity && (
               <button
                 type="button"
                 onClick={openAddModal}
@@ -1933,7 +1951,7 @@ export default function StockOpnameIndexPage() {
             </div>
           ) : rows.length === 0 ? (
             <div className="py-14 text-center text-sm text-slate-400">
-              {canCreate
+              {canCreate && !isSecurity
                 ? 'Belum ada data dokumen Stock Opname. Klik "Buat Stock Opname" untuk membuat dokumen baru.'
                 : "Belum ada data dokumen Stock Opname."}
             </div>
@@ -2023,7 +2041,10 @@ export default function StockOpnameIndexPage() {
                         </td>
                         <td className="py-3.5 px-4 font-mono text-xs text-slate-700 dark:text-slate-200 whitespace-nowrap">
                           <div>
-                            Fisik: <strong>{formatNumber(totals.physicalKg, " kg")}</strong>{" "}
+                            Fisik:{" "}
+                            <strong>
+                              {formatNumber(totals.physicalKg, " kg")}
+                            </strong>{" "}
                             ({formatNumber(totals.physicalBags)} krg)
                           </div>
                           <div className="text-[10px] text-slate-400">
@@ -2059,20 +2080,24 @@ export default function StockOpnameIndexPage() {
                           className="py-3.5 px-4 whitespace-nowrap"
                         >
                           <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={downloadingId === row.id}
-                              onClick={(e) => handleDownloadApprovalDoc(row, e)}
-                              title="Cetak / Simpan PDF Berita Acara untuk ditandatangani Kagud"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
-                            >
-                              <Icon
-                                icon="solar:printer-linear"
-                                width="14"
-                                height="14"
-                              />
-                              {downloadingId === row.id ? "..." : "Unduh PDF"}
-                            </button>
+                            {canPrintDoc && (
+                              <button
+                                type="button"
+                                disabled={downloadingId === row.id}
+                                onClick={(e) => handleDownloadApprovalDoc(row, e)}
+                                title="Cetak / Simpan PDF Berita Acara untuk ditandatangani Kagud"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                              >
+                                <Icon
+                                  icon="solar:printer-linear"
+                                  width="14"
+                                  height="14"
+                                />
+                                {downloadingId === row.id
+                                  ? "..."
+                                  : "Unduh PDF"}
+                              </button>
+                            )}
 
                             {signedUrl && (
                               <a
@@ -2109,6 +2134,12 @@ export default function StockOpnameIndexPage() {
                                   Upload TTD
                                 </button>
                               )}
+
+                            {!canPrintDoc && !signedUrl && (
+                              <span className="text-[11px] text-slate-400">
+                                -
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="py-3.5 px-4 whitespace-nowrap">
@@ -2152,7 +2183,7 @@ export default function StockOpnameIndexPage() {
 
                           {status === "DRAFT" && (
                             <>
-                              {canEdit && (
+                              {canEdit && !isSecurity && (
                                 <button
                                   type="button"
                                   onClick={(e) => openEditModal(row, e)}
@@ -2165,6 +2196,8 @@ export default function StockOpnameIndexPage() {
                                   />
                                   {approvalStatus === "REJECTED"
                                     ? "Revisi"
+                                    : isQc || isWeighClerk
+                                    ? "Input Fisik"
                                     : "Edit"}
                                 </button>
                               )}
@@ -2181,7 +2214,7 @@ export default function StockOpnameIndexPage() {
                             </>
                           )}
 
-                          {canDelete && status !== "POSTED" && (
+                          {canDelete && !isSecurity && status !== "POSTED" && (
                             <button
                               type="button"
                               onClick={(e) => openDeleteConfirm(row, e)}
@@ -2193,6 +2226,24 @@ export default function StockOpnameIndexPage() {
                                 height="14"
                               />
                               Hapus
+                            </button>
+                          )}
+
+                          {isSecurity && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openDetailModal(row);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+                            >
+                              <Icon
+                                icon="solar:eye-linear"
+                                width="14"
+                                height="14"
+                              />
+                              Detail
                             </button>
                           )}
                         </td>
@@ -2444,7 +2495,7 @@ export default function StockOpnameIndexPage() {
         )}
 
         {/* Modal Form Tambah / Edit Stock Opname */}
-        {(canCreate || canEdit) && formOpen && (
+        {canModifyOpname && formOpen && (
           <div
             onClick={() => !submitting && setFormOpen(false)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -2456,7 +2507,11 @@ export default function StockOpnameIndexPage() {
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-bold">
                   {editingId
-                    ? "Edit / Revisi Stock Opname"
+                    ? isQc
+                      ? "Input Hasil Fisik & Mutu Stock Opname"
+                      : isWeighClerk
+                      ? "Input Hasil Timbang Fisik Stock Opname"
+                      : "Edit / Revisi Stock Opname"
                     : "Buat Stock Opname"}
                 </h3>
                 <button
@@ -2508,7 +2563,11 @@ export default function StockOpnameIndexPage() {
                     <div className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/70 text-xs font-mono font-semibold text-slate-600 dark:text-slate-300 flex items-center justify-between gap-2">
                       <span>DRAFT • PENDING</span>
                       <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300 text-[10px] font-sans">
-                        Upload TTD Kagud
+                        {isQc
+                          ? "QC Opname"
+                          : isWeighClerk
+                          ? "Timbang Opname"
+                          : "Upload TTD Kagud"}
                       </span>
                     </div>
                   </div>
@@ -2607,7 +2666,9 @@ export default function StockOpnameIndexPage() {
                 {/* Catatan Umum Stock Opname */}
                 <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 space-y-2">
                   <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
-                    Catatan Pelaksanaan Stock Opname
+                    {isQc
+                      ? "Catatan Pemeriksaan Mutu & Fisik Opname"
+                      : "Catatan Pelaksanaan Stock Opname"}
                   </div>
                   <input
                     type="text"
@@ -2942,7 +3003,7 @@ export default function StockOpnameIndexPage() {
 
                             <div className="flex-1 min-w-[150px]">
                               <label className="block text-xs font-medium mb-1">
-                                Alasan Penyesuaian
+                                Alasan Penyesuaian / Catatan
                               </label>
                               <input
                                 type="text"
@@ -3122,7 +3183,7 @@ export default function StockOpnameIndexPage() {
         )}
 
         {/* Modal Konfirmasi Hapus Custom */}
-        {canDelete && deleteTarget && (
+        {canDelete && !isSecurity && deleteTarget && (
           <div
             onClick={() => !deleting && setDeleteTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -3233,148 +3294,156 @@ export default function StockOpnameIndexPage() {
               </div>
 
               {/* Banner Alur Dokumen TTD Kagud */}
-              <div className="p-3.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                      Berita Acara Stock Opname (TTD Kagud)
+              {(canPrintDoc || detailSignedDocUrl) && (
+                <div className="p-3.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                        Berita Acara Stock Opname (TTD Kagud)
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {detailSignedDocUrl
+                          ? `Dokumen terunggah: ${
+                              detailRow.approved_doc_name ||
+                              "Berita Acara Opname"
+                            } (${formatDateTime(
+                              detailRow.approved_doc_uploaded_at
+                            )})`
+                          : "Cetak / simpan PDF Berita Acara, minta TTD Kagud, lalu unggah kembali untuk approval."}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500">
-                      {detailSignedDocUrl
-                        ? `Dokumen terunggah: ${
-                            detailRow.approved_doc_name || "Berita Acara Opname"
-                          } (${formatDateTime(
-                            detailRow.approved_doc_uploaded_at
-                          )})`
-                        : "Cetak / simpan PDF Berita Acara, minta TTD Kagud, lalu unggah kembali untuk approval."}
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canPrintDoc && (
+                        <button
+                          type="button"
+                          disabled={downloadingId === detailRow.id}
+                          onClick={(e) => handleDownloadApprovalDoc(detailRow, e)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 cursor-pointer"
+                        >
+                          <Icon
+                            icon="solar:printer-linear"
+                            width="15"
+                            height="15"
+                          />
+                          Unduh Berita Acara PDF
+                        </button>
+                      )}
+
+                      {detailSignedDocUrl && (
+                        <a
+                          href={detailSignedDocUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                        >
+                          <Icon
+                            icon="solar:document-check-linear"
+                            width="15"
+                            height="15"
+                          />
+                          Lihat File TTD
+                        </a>
+                      )}
+
+                      {canApprove &&
+                        String(detailRow.status || "DRAFT").toUpperCase() ===
+                          "DRAFT" &&
+                        String(
+                          detailRow.approval_status || "PENDING"
+                        ).toUpperCase() !== "APPROVED" && (
+                          <button
+                            type="button"
+                            onClick={(e) =>
+                              openApproveUploadModal(detailRow, e)
+                            }
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 cursor-pointer"
+                          >
+                            <Icon
+                              icon="solar:upload-minimalistic-linear"
+                              width="15"
+                              height="15"
+                            />
+                            Upload TTD Kagud
+                          </button>
+                        )}
+
+                      {canApprove &&
+                        String(
+                          detailRow.approval_status || "PENDING"
+                        ).toUpperCase() === "APPROVED" &&
+                        String(detailRow.status || "DRAFT").toUpperCase() ===
+                          "DRAFT" && (
+                          <button
+                            type="button"
+                            disabled={posting}
+                            onClick={(e) => {
+                              const target = detailRow;
+                              setDetailRow(null);
+                              openPostModal(target, e);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                          >
+                            <Icon
+                              icon="solar:check-read-linear"
+                              width="15"
+                              height="15"
+                            />
+                            Posting Penyesuaian
+                          </button>
+                        )}
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={downloadingId === detailRow.id}
-                      onClick={(e) => handleDownloadApprovalDoc(detailRow, e)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 cursor-pointer"
+                  {/* Upload Susulan / Ganti Bukti TTD Langsung */}
+                  {canApprove && (
+                    <form
+                      onSubmit={handleUploadApprovedDoc}
+                      className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"
                     >
-                      <Icon
-                        icon="solar:printer-linear"
-                        width="15"
-                        height="15"
+                      <input
+                        type="file"
+                        accept=".pdf,.jpg,.jpeg,.png"
+                        onChange={(e) =>
+                          setDocUploadFile(e.target.files?.[0] || null)
+                        }
+                        className="text-[11px] max-w-[230px] file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
                       />
-                      Unduh Berita Acara PDF
-                    </button>
-
-                    {detailSignedDocUrl && (
-                      <a
-                        href={detailSignedDocUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                      <button
+                        type="submit"
+                        disabled={!docUploadFile || uploadingDoc}
+                        className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 cursor-pointer"
                       >
-                        <Icon
-                          icon="solar:document-check-linear"
-                          width="15"
-                          height="15"
-                        />
-                        Lihat File TTD
-                      </a>
-                    )}
-
-                    {canApprove &&
-                      String(detailRow.status || "DRAFT").toUpperCase() ===
-                        "DRAFT" &&
-                      String(
-                        detailRow.approval_status || "PENDING"
-                      ).toUpperCase() !== "APPROVED" && (
-                        <button
-                          type="button"
-                          onClick={(e) => openApproveUploadModal(detailRow, e)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 cursor-pointer"
-                        >
-                          <Icon
-                            icon="solar:upload-minimalistic-linear"
-                            width="15"
-                            height="15"
-                          />
-                          Upload TTD Kagud
-                        </button>
-                      )}
-
-                    {canApprove &&
-                      String(
-                        detailRow.approval_status || "PENDING"
-                      ).toUpperCase() === "APPROVED" &&
-                      String(detailRow.status || "DRAFT").toUpperCase() ===
-                        "DRAFT" && (
-                        <button
-                          type="button"
-                          disabled={posting}
-                          onClick={(e) => {
-                            const target = detailRow;
-                            setDetailRow(null);
-                            openPostModal(target, e);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-                        >
-                          <Icon
-                            icon="solar:check-read-linear"
-                            width="15"
-                            height="15"
-                          />
-                          Posting Penyesuaian
-                        </button>
-                      )}
-                  </div>
-                </div>
-
-                {/* Upload Susulan / Ganti Bukti TTD Langsung */}
-                {canApprove && (
-                  <form
-                    onSubmit={handleUploadApprovedDoc}
-                    className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"
-                  >
-                    <input
-                      type="file"
-                      accept=".pdf,.jpg,.jpeg,.png"
-                      onChange={(e) =>
-                        setDocUploadFile(e.target.files?.[0] || null)
-                      }
-                      className="text-[11px] max-w-[230px] file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
-                    />
-                    <button
-                      type="submit"
-                      disabled={!docUploadFile || uploadingDoc}
-                      className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 cursor-pointer"
-                    >
-                      {uploadingDoc ? "Mengunggah..." : "Unggah Bukti File"}
-                    </button>
-                  </form>
-                )}
-
-                {detailSignedDocUrl &&
-                  isImageFile(
-                    detailRow.approved_doc_name || detailRow.approved_doc_url
-                  ) && (
-                    <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                      <a
-                        href={detailSignedDocUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-block group"
-                      >
-                        <img
-                          src={detailSignedDocUrl}
-                          alt={
-                            detailRow.approved_doc_name ||
-                            "Berita Acara Opname"
-                          }
-                          className="max-h-48 rounded-lg border border-slate-200 dark:border-slate-700 object-contain bg-white dark:bg-slate-950 group-hover:opacity-90 transition-opacity"
-                        />
-                      </a>
-                    </div>
+                        {uploadingDoc ? "Mengunggah..." : "Unggah Bukti File"}
+                      </button>
+                    </form>
                   )}
-              </div>
+
+                  {detailSignedDocUrl &&
+                    isImageFile(
+                      detailRow.approved_doc_name ||
+                        detailRow.approved_doc_url
+                    ) && (
+                      <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                        <a
+                          href={detailSignedDocUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-block group"
+                        >
+                          <img
+                            src={detailSignedDocUrl}
+                            alt={
+                              detailRow.approved_doc_name ||
+                              "Berita Acara Opname"
+                            }
+                            className="max-h-48 rounded-lg border border-slate-200 dark:border-slate-700 object-contain bg-white dark:bg-slate-950 group-hover:opacity-90 transition-opacity"
+                          />
+                        </a>
+                      </div>
+                    )}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs border-t border-slate-100 dark:border-slate-800 pt-3.5">
                 <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
@@ -3392,7 +3461,7 @@ export default function StockOpnameIndexPage() {
 
                 <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
                   <div className="text-[11px] text-slate-400">
-                    Tanggal Opname &amp; Admin Pemroses
+                    Tanggal Opname &amp; Petugas Pemroses
                   </div>
                   <div className="font-mono font-semibold text-slate-800 dark:text-slate-100 mt-0.5">
                     {formatDateOnly(detailRow.opname_date)} •{" "}
@@ -3409,11 +3478,9 @@ export default function StockOpnameIndexPage() {
                   </div>
                   <div className="text-[10px] text-slate-400">
                     {detailRow.posted_at
-                      ? `Posted: ${formatDateTime(detailRow.posted_at)} (${pickText(
-                          detailRow,
-                          ["poster.name"],
-                          "-"
-                        )})`
+                      ? `Posted: ${formatDateTime(
+                          detailRow.posted_at
+                        )} (${pickText(detailRow, ["poster.name"], "-")})`
                       : "Belum diposting ke saldo stok"}
                   </div>
                 </div>
@@ -3576,7 +3643,7 @@ export default function StockOpnameIndexPage() {
                 {String(detailRow.status || "DRAFT").toUpperCase() ===
                   "DRAFT" && (
                   <>
-                    {canEdit && (
+                    {canEdit && !isSecurity && (
                       <button
                         type="button"
                         onClick={(e) => {
@@ -3586,9 +3653,12 @@ export default function StockOpnameIndexPage() {
                         }}
                         className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
                       >
-                        {String(detailRow.approval_status || "").toUpperCase() ===
-                        "REJECTED"
+                        {String(
+                          detailRow.approval_status || ""
+                        ).toUpperCase() === "REJECTED"
                           ? "Revisi Dokumen"
+                          : isQc || isWeighClerk
+                          ? "Input Fisik"
                           : "Edit Dokumen"}
                       </button>
                     )}

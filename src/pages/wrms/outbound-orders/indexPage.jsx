@@ -1,9 +1,10 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, useContext } from "react";
 import { Icon } from "@iconify/react";
 import DashboardLayout from "../../../components/layout/DashboardLayout";
 import api from "../../../services/api";
+import { AuthContext } from "../../../context/AuthContext";
 
 const ENDPOINT = "/outbound-orders";
 
@@ -516,7 +517,9 @@ const printOutboundDocument = (row) => {
       </table>
 
       <div class="notes-box">
-        <strong>Catatan Pengeluaran:</strong> ${escapeHtml(row.notes || "-")}<br/>
+        <strong>Catatan Pengeluaran / QC:</strong> ${escapeHtml(
+          row.notes || "-"
+        )}<br/>
         <strong>Catatan Persetujuan Kagud:</strong> ${escapeHtml(
           row.approval_notes || "-"
         )}
@@ -524,7 +527,7 @@ const printOutboundDocument = (row) => {
 
       <table class="sign-grid">
         <tr>
-          <td>Disiapkan Oleh,<br/>Petugas Gudang</td>
+          <td>Disiapkan Oleh,<br/>Petugas Gudang / QC</td>
           <td>Diterima Oleh,<br/>Pengemudi / Rekanan</td>
           <td>Mengetahui &amp; Menyetujui,<br/>Kepala Gudang (Kagud)</td>
         </tr>
@@ -567,6 +570,14 @@ const printOutboundDocument = (row) => {
 };
 
 export default function OutboundOrderIndexPage() {
+  const { permissions } = useContext(AuthContext);
+  const { canCreate, canEdit, canDelete, canApprove } =
+    permissions.getModuleAccess("outbound_orders");
+  const isQc = Boolean(permissions?.isQc);
+  const isWeighClerk = Boolean(permissions?.isWeighClerk);
+  const isSecurity = Boolean(permissions?.isSecurity);
+  const isUnitScoped = Boolean(permissions?.scopedUnitId);
+
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -846,10 +857,10 @@ export default function OutboundOrderIndexPage() {
     return Number(row?.total_qty_bags ?? 0) || 0;
   };
 
-  // Download / Cetak Dokumen Outbound Format A4 (seperti printInboundDocument)
+  // Download / Cetak Dokumen Outbound Format A4
   const handleDownloadApprovalDoc = async (row, e) => {
     e?.stopPropagation();
-    if (!row) return;
+    if (!row || isSecurity) return;
     setPrintingId(row.id);
 
     try {
@@ -870,15 +881,16 @@ export default function OutboundOrderIndexPage() {
   // Buka Modal Upload Dokumen TTD Kagud
   const openApproveUploadModal = (row, e) => {
     e?.stopPropagation();
+    if (!canApprove) return;
     setApproveTarget(row);
     setSignedFile(null);
-    setApprovalNotes("");
+    setApprovalNotes(row.approval_notes || "");
   };
 
   // Submit File TTD Kagud -> field Multer = document_file & approval_status = APPROVED
   const handleConfirmUploadApproval = async (e) => {
     e.preventDefault();
-    if (!approveTarget) return;
+    if (!approveTarget || !canApprove) return;
 
     if (!signedFile) {
       setFeedback({
@@ -930,7 +942,7 @@ export default function OutboundOrderIndexPage() {
   // Posting Stok ke Batch, Stapel, & Unit Gudang (POST /:id/post)
   const handlePostOrder = async (row, e) => {
     e?.stopPropagation();
-    if (!row) return;
+    if (!row || !canApprove) return;
     const docNo = resolveDocNumber(row);
     setPostingId(row.id);
     setFeedback({ type: "", message: "" });
@@ -986,11 +998,12 @@ export default function OutboundOrderIndexPage() {
   }, [form.items]);
 
   const openAddModal = () => {
+    if (!canCreate || isQc || isSecurity) return;
     setEditingId(null);
     setForm({
       ...EMPTY_FORM,
       issued_at: toLocalDateTimeInput(),
-      warehouse_unit_id: unitFilterId || "",
+      warehouse_unit_id: unitFilterId || permissions?.scopedUnitId || "",
       warehouse_unit_name: unitFilterName || "",
       counterparty_id: counterpartyFilterId || "",
       counterparty_name: counterpartyFilterName || "",
@@ -1002,6 +1015,7 @@ export default function OutboundOrderIndexPage() {
 
   const openEditModal = (row, e) => {
     e?.stopPropagation();
+    if (!canEdit || isSecurity) return;
     setEditingId(row.id);
 
     const rawItems = resolveItems(row);
@@ -1100,6 +1114,7 @@ export default function OutboundOrderIndexPage() {
   };
 
   const addFormItem = () => {
+    if (isQc) return;
     setForm((prev) => ({
       ...prev,
       items: [...prev.items, { ...EMPTY_ITEM }]
@@ -1107,6 +1122,7 @@ export default function OutboundOrderIndexPage() {
   };
 
   const removeFormItem = (index) => {
+    if (isQc) return;
     setForm((prev) => {
       if (prev.items.length <= 1) return prev;
       return {
@@ -1118,7 +1134,58 @@ export default function OutboundOrderIndexPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if ((!canEdit && !canCreate) || isSecurity) return;
     setFeedback({ type: "", message: "" });
+
+    // Mode QC_OFFICER: hanya memperbarui catatan pemeriksaan mutu pengeluaran (notes & remarks item)
+    if (isQc) {
+      if (!editingId) {
+        setFeedback({
+          type: "error",
+          message: "Role QC Officer tidak memiliki izin membuat Outbound Order baru."
+        });
+        return;
+      }
+
+      setSubmitting(true);
+      const actorId = localStorage.getItem("user_id") || undefined;
+      const qcPayload = {
+        notes: form.notes.trim() || null,
+        ...(actorId ? { qc_checked_by: actorId } : {}),
+        items: form.items.map((it) => ({
+          ...(it.stock_batch_id ? { stock_batch_id: it.stock_batch_id } : {}),
+          ...(it.stapel_id ? { stapel_id: it.stapel_id } : {}),
+          ...(it.commodity_id ? { commodity_id: it.commodity_id } : {}),
+          ...(it.packaging_type_id
+            ? { packaging_type_id: it.packaging_type_id }
+            : {}),
+          qty_bags: Number(it.qty_bags || 0),
+          net_weight_kg: Number(it.net_weight_kg || 0),
+          remarks: it.remarks.trim() || null
+        }))
+      };
+
+      try {
+        await api.put(`${ENDPOINT}/${editingId}`, qcPayload);
+        setFeedback({
+          type: "success",
+          message: `Catatan QC untuk Outbound Order "${form.doc_number}" berhasil disimpan.`
+        });
+        setFormOpen(false);
+        await fetchOutboundOrders();
+      } catch (err) {
+        setFeedback({
+          type: "error",
+          message:
+            err.response?.data?.message ||
+            err.message ||
+            "Gagal menyimpan catatan QC Outbound Order."
+        });
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
 
     const cleanDocNumber = form.doc_number.trim();
     if (!cleanDocNumber) {
@@ -1277,11 +1344,12 @@ export default function OutboundOrderIndexPage() {
 
   const openDeleteConfirm = (row, e) => {
     e?.stopPropagation();
+    if (!canDelete || isQc || isSecurity) return;
     setDeleteTarget(row);
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !canDelete || isQc || isSecurity) return;
     const label = resolveDocNumber(deleteTarget);
 
     setDeleting(true);
@@ -1312,6 +1380,22 @@ export default function OutboundOrderIndexPage() {
   const endIndex = Math.min(page * limit, totalItems);
   const detailItems = resolveItems(detailRow);
   const detailSignedDocUrl = resolveSignedDocUrl(detailRow);
+
+  const pageTitleSuffix = isQc
+    ? " — Pemeriksaan QC"
+    : isWeighClerk
+    ? " — Juru Timbang"
+    : isSecurity
+    ? " — Monitoring Gerbang & Armada"
+    : "";
+
+  const pageDescription = isQc
+    ? "Pantau order pengeluaran barang keluar dan catat hasil pemeriksaan mutu (QC) pada dokumen DRAFT."
+    : isWeighClerk
+    ? "Catat penimbangan netto dan rincian karung pengeluaran barang keluar, lalu cetak/unduh formulir untuk TTD Kagud."
+    : isSecurity
+    ? "Pantau keberangkatan armada, nomor polisi kendaraan, pengemudi, dan status dokumen pengeluaran barang."
+    : "Buat dokumen pengeluaran barang, cetak/unduh formulir untuk TTD Kepala Gudang (Kagud), lalu unggah kembali untuk approval.";
 
   return (
     <DashboardLayout>
@@ -1354,10 +1438,10 @@ export default function OutboundOrderIndexPage() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-white">
-              Outbound Orders
+              Outbound Orders{pageTitleSuffix}
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              Buat dokumen pengeluaran barang, cetak/unduh formulir untuk TTD Kepala Gudang (Kagud), lalu unggah kembali untuk approval.
+              {pageDescription}
             </p>
           </div>
 
@@ -1377,14 +1461,16 @@ export default function OutboundOrderIndexPage() {
               Refresh
             </button>
 
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
-            >
-              <Icon icon="solar:add-circle-linear" width="17" height="17" />
-              Buat Outbound Order
-            </button>
+            {canCreate && !isQc && !isSecurity && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
+              >
+                <Icon icon="solar:add-circle-linear" width="17" height="17" />
+                {isWeighClerk ? "Catat Timbang Outbound" : "Buat Outbound Order"}
+              </button>
+            )}
           </div>
         </div>
 
@@ -1482,23 +1568,25 @@ export default function OutboundOrderIndexPage() {
                 ))}
               </div>
 
-              <div className="w-48">
-                <AsyncSearchableSelect
-                  placeholder="Filter Unit Gudang..."
-                  searchPlaceholder="Cari unit..."
-                  emptyText="Unit tidak ditemukan."
-                  value={unitFilterId}
-                  selectedLabel={unitFilterName}
-                  fetchOptions={fetchFilterWarehouseUnits}
-                  onSelectOption={(opt) => {
-                    setUnitFilterId(opt ? String(opt.id) : "");
-                    setUnitFilterName(opt ? opt.name || opt.code || "" : "");
-                    setPage(1);
-                  }}
-                  getOptionLabel={(opt) => opt.name}
-                  getOptionSubLabel={(opt) => opt.code}
-                />
-              </div>
+              {!isUnitScoped && (
+                <div className="w-48">
+                  <AsyncSearchableSelect
+                    placeholder="Filter Unit Gudang..."
+                    searchPlaceholder="Cari unit..."
+                    emptyText="Unit tidak ditemukan."
+                    value={unitFilterId}
+                    selectedLabel={unitFilterName}
+                    fetchOptions={fetchFilterWarehouseUnits}
+                    onSelectOption={(opt) => {
+                      setUnitFilterId(opt ? String(opt.id) : "");
+                      setUnitFilterName(opt ? opt.name || opt.code || "" : "");
+                      setPage(1);
+                    }}
+                    getOptionLabel={(opt) => opt.name}
+                    getOptionSubLabel={(opt) => opt.code}
+                  />
+                </div>
+              )}
 
               <div className="w-48">
                 <AsyncSearchableSelect
@@ -1564,7 +1652,9 @@ export default function OutboundOrderIndexPage() {
             </div>
           ) : rows.length === 0 ? (
             <div className="py-14 text-center text-sm text-slate-400">
-              Belum ada data Outbound Order. Klik &ldquo;Buat Outbound Order&rdquo; untuk membuat data baru.
+              {canCreate && !isQc && !isSecurity
+                ? 'Belum ada data Outbound Order. Klik tombol tambah di kanan atas untuk membuat data baru.'
+                : "Belum ada data Outbound Order."}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -1640,22 +1730,25 @@ export default function OutboundOrderIndexPage() {
                           className="py-3.5 px-4 whitespace-nowrap"
                         >
                           <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              disabled={printingId === row.id}
-                              onClick={(e) => handleDownloadApprovalDoc(row, e)}
-                              title="Cetak / Simpan PDF formulir untuk ditandatangani Kagud"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
-                            >
-                              <Icon
-                                icon="solar:printer-linear"
-                                width="14"
-                                height="14"
-                              />
-                              {printingId === row.id ? "..." : "Cetak / PDF"}
-                            </button>
+                            {!isSecurity && (
+                              <button
+                                type="button"
+                                disabled={printingId === row.id}
+                                onClick={(e) => handleDownloadApprovalDoc(row, e)}
+                                title="Cetak / Simpan PDF formulir untuk ditandatangani Kagud"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+                              >
+                                <Icon
+                                  icon="solar:printer-linear"
+                                  width="14"
+                                  height="14"
+                                />
+                                {printingId === row.id ? "..." : "Cetak / PDF"}
+                              </button>
+                            )}
 
-                            {approvalStatus === "PENDING" &&
+                            {canApprove &&
+                            approvalStatus === "PENDING" &&
                             status !== "CANCELLED" ? (
                               <button
                                 type="button"
@@ -1684,6 +1777,10 @@ export default function OutboundOrderIndexPage() {
                                 />
                                 File TTD
                               </a>
+                            ) : isSecurity ? (
+                              <span className="text-[11px] text-slate-400">
+                                -
+                              </span>
                             ) : null}
                           </div>
                         </td>
@@ -1708,7 +1805,8 @@ export default function OutboundOrderIndexPage() {
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
-                          {approvalStatus === "APPROVED" &&
+                          {canApprove &&
+                            approvalStatus === "APPROVED" &&
                             status === "DRAFT" && (
                               <button
                                 type="button"
@@ -1725,7 +1823,7 @@ export default function OutboundOrderIndexPage() {
                               </button>
                             )}
 
-                          {status === "DRAFT" && (
+                          {canEdit && !isSecurity && status === "DRAFT" && (
                             <button
                               type="button"
                               onClick={(e) => openEditModal(row, e)}
@@ -1736,22 +1834,43 @@ export default function OutboundOrderIndexPage() {
                                 width="14"
                                 height="14"
                               />
-                              Edit
+                              {isQc ? "Catatan QC" : "Edit"}
                             </button>
                           )}
 
-                          {status !== "POSTED" && (
+                          {canDelete &&
+                            !isQc &&
+                            !isSecurity &&
+                            status !== "POSTED" && (
+                              <button
+                                type="button"
+                                onClick={(e) => openDeleteConfirm(row, e)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
+                              >
+                                <Icon
+                                  icon="solar:trash-bin-trash-linear"
+                                  width="14"
+                                  height="14"
+                                />
+                                Hapus
+                              </button>
+                            )}
+
+                          {isSecurity && (
                             <button
                               type="button"
-                              onClick={(e) => openDeleteConfirm(row, e)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openDetailModal(row);
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
                             >
                               <Icon
-                                icon="solar:trash-bin-trash-linear"
+                                icon="solar:eye-linear"
                                 width="14"
                                 height="14"
                               />
-                              Hapus
+                              Detail
                             </button>
                           )}
                         </td>
@@ -1822,7 +1941,7 @@ export default function OutboundOrderIndexPage() {
         </div>
 
         {/* Modal Upload Dokumen TTD Kagud -> approval_status APPROVED */}
-        {approveTarget && (
+        {canApprove && approveTarget && (
           <div
             onClick={() => !uploadingApproval && setApproveTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -1957,8 +2076,8 @@ export default function OutboundOrderIndexPage() {
           </div>
         )}
 
-        {/* Modal Form Tambah / Edit */}
-        {formOpen && (
+        {/* Modal Form Tambah / Edit / Catatan QC */}
+        {(canCreate || canEdit) && !isSecurity && formOpen && (
           <div
             onClick={() => !submitting && setFormOpen(false)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -1969,7 +2088,13 @@ export default function OutboundOrderIndexPage() {
             >
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-bold">
-                  {editingId ? "Edit Outbound Order" : "Buat Outbound Order"}
+                  {isQc
+                    ? `Catatan Quality Control (QC) — ${form.doc_number}`
+                    : editingId
+                    ? "Edit Outbound Order"
+                    : isWeighClerk
+                    ? "Catat Timbangan Outbound Order"
+                    : "Buat Outbound Order"}
                 </h3>
                 <button
                   type="button"
@@ -1988,13 +2113,14 @@ export default function OutboundOrderIndexPage() {
                     </label>
                     <input
                       type="text"
-                      required
+                      required={!isQc}
+                      disabled={isQc}
                       value={form.doc_number}
                       onChange={(e) =>
                         setForm({ ...form, doc_number: e.target.value })
                       }
                       placeholder="Contoh: DO/CRB/2026/001"
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 font-mono"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 font-mono disabled:opacity-60"
                     />
                   </div>
 
@@ -2004,12 +2130,13 @@ export default function OutboundOrderIndexPage() {
                     </label>
                     <input
                       type="datetime-local"
-                      required
+                      required={!isQc}
+                      disabled={isQc}
                       value={form.issued_at}
                       onChange={(e) =>
                         setForm({ ...form, issued_at: e.target.value })
                       }
-                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs font-mono"
+                      className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs font-mono disabled:opacity-60"
                     />
                   </div>
 
@@ -2022,163 +2149,183 @@ export default function OutboundOrderIndexPage() {
                         {form.status} • {form.approval_status}
                       </span>
                       <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300 text-[10px] font-sans">
-                        Upload TTD Kagud
+                        {isQc
+                          ? "Mode QC"
+                          : isWeighClerk
+                          ? "Mode Timbang"
+                          : "Upload TTD Kagud"}
                       </span>
                     </div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                  <AsyncSearchableSelect
-                    label="Kancab BULOG"
-                    required
-                    placeholder="Pilih Kancab..."
-                    searchPlaceholder="Cari Kancab BULOG..."
-                    emptyText="Kancab tidak ditemukan."
-                    value={form.bulog_branch_id}
-                    selectedLabel={form.bulog_branch_name}
-                    fetchOptions={fetchBulogBranches}
-                    onSelectOption={(opt) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        bulog_branch_id: opt ? String(opt.id) : "",
-                        bulog_branch_name: opt ? opt.name || opt.code || "" : ""
-                      }))
-                    }
-                    getOptionLabel={(opt) => opt.name}
-                    getOptionSubLabel={(opt) => opt.code}
-                  />
+                {!isQc && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                    <AsyncSearchableSelect
+                      label="Kancab BULOG"
+                      required
+                      placeholder="Pilih Kancab..."
+                      searchPlaceholder="Cari Kancab BULOG..."
+                      emptyText="Kancab tidak ditemukan."
+                      value={form.bulog_branch_id}
+                      selectedLabel={form.bulog_branch_name}
+                      fetchOptions={fetchBulogBranches}
+                      onSelectOption={(opt) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          bulog_branch_id: opt ? String(opt.id) : "",
+                          bulog_branch_name: opt
+                            ? opt.name || opt.code || ""
+                            : ""
+                        }))
+                      }
+                      getOptionLabel={(opt) => opt.name}
+                      getOptionSubLabel={(opt) => opt.code}
+                    />
 
-                  <AsyncSearchableSelect
-                    label="Kompleks Gudang Asal"
-                    required
-                    placeholder="Pilih Kompleks Asal..."
-                    searchPlaceholder="Cari kompleks gudang..."
-                    emptyText="Kompleks gudang tidak ditemukan."
-                    value={form.complex_id}
-                    selectedLabel={form.complex_name}
-                    fetchOptions={fetchWarehouseComplexes}
-                    onSelectOption={(opt) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        complex_id: opt ? String(opt.id) : "",
-                        complex_name: opt ? opt.name || opt.code || "" : "",
-                        warehouse_unit_id: "",
-                        warehouse_unit_name: ""
-                      }))
-                    }
-                    getOptionLabel={(opt) => opt.name}
-                    getOptionSubLabel={(opt) => opt.code}
-                  />
+                    <AsyncSearchableSelect
+                      label="Kompleks Gudang Asal"
+                      required
+                      placeholder="Pilih Kompleks Asal..."
+                      searchPlaceholder="Cari kompleks gudang..."
+                      emptyText="Kompleks gudang tidak ditemukan."
+                      value={form.complex_id}
+                      selectedLabel={form.complex_name}
+                      fetchOptions={fetchWarehouseComplexes}
+                      onSelectOption={(opt) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          complex_id: opt ? String(opt.id) : "",
+                          complex_name: opt ? opt.name || opt.code || "" : "",
+                          warehouse_unit_id: "",
+                          warehouse_unit_name: ""
+                        }))
+                      }
+                      getOptionLabel={(opt) => opt.name}
+                      getOptionSubLabel={(opt) => opt.code}
+                    />
 
-                  <AsyncSearchableSelect
-                    label="Unit Gudang Asal"
-                    required
-                    placeholder="Pilih Unit Gudang..."
-                    searchPlaceholder="Cari unit gudang..."
-                    emptyText="Unit gudang tidak ditemukan."
-                    value={form.warehouse_unit_id}
-                    selectedLabel={form.warehouse_unit_name}
-                    fetchOptions={fetchWarehouseUnits}
-                    onSelectOption={(opt) => {
-                      const derivedComplexId =
-                        opt?.complex_id ||
-                        opt?.complex?.id ||
-                        opt?.warehouseComplex?.id ||
-                        "";
-                      const derivedComplexName =
-                        opt?.complex?.name ||
-                        opt?.warehouseComplex?.name ||
-                        "";
-                      const derivedBranchId =
-                        opt?.bulog_branch_id || opt?.bulogBranch?.id || "";
-                      const derivedBranchName = opt?.bulogBranch?.name || "";
+                    <AsyncSearchableSelect
+                      label="Unit Gudang Asal"
+                      required
+                      placeholder="Pilih Unit Gudang..."
+                      searchPlaceholder="Cari unit gudang..."
+                      emptyText="Unit gudang tidak ditemukan."
+                      value={form.warehouse_unit_id}
+                      selectedLabel={form.warehouse_unit_name}
+                      fetchOptions={fetchWarehouseUnits}
+                      onSelectOption={(opt) => {
+                        const derivedComplexId =
+                          opt?.complex_id ||
+                          opt?.complex?.id ||
+                          opt?.warehouseComplex?.id ||
+                          "";
+                        const derivedComplexName =
+                          opt?.complex?.name ||
+                          opt?.warehouseComplex?.name ||
+                          "";
+                        const derivedBranchId =
+                          opt?.bulog_branch_id || opt?.bulogBranch?.id || "";
+                        const derivedBranchName = opt?.bulogBranch?.name || "";
 
-                      setForm((prev) => ({
-                        ...prev,
-                        warehouse_unit_id: opt ? String(opt.id) : "",
-                        warehouse_unit_name: opt ? opt.name || opt.code || "" : "",
-                        complex_id: opt
-                          ? String(derivedComplexId || prev.complex_id || "")
-                          : prev.complex_id,
-                        complex_name: opt
-                          ? derivedComplexName || prev.complex_name || ""
-                          : prev.complex_name,
-                        bulog_branch_id: opt
-                          ? String(derivedBranchId || prev.bulog_branch_id || "")
-                          : prev.bulog_branch_id,
-                        bulog_branch_name: opt
-                          ? derivedBranchName || prev.bulog_branch_name || ""
-                          : prev.bulog_branch_name
-                      }));
-                    }}
-                    getOptionLabel={(opt) => opt.name}
-                    getOptionSubLabel={(opt) => opt.code}
-                  />
+                        setForm((prev) => ({
+                          ...prev,
+                          warehouse_unit_id: opt ? String(opt.id) : "",
+                          warehouse_unit_name: opt
+                            ? opt.name || opt.code || ""
+                            : "",
+                          complex_id: opt
+                            ? String(derivedComplexId || prev.complex_id || "")
+                            : prev.complex_id,
+                          complex_name: opt
+                            ? derivedComplexName || prev.complex_name || ""
+                            : prev.complex_name,
+                          bulog_branch_id: opt
+                            ? String(derivedBranchId || prev.bulog_branch_id || "")
+                            : prev.bulog_branch_id,
+                          bulog_branch_name: opt
+                            ? derivedBranchName || prev.bulog_branch_name || ""
+                            : prev.bulog_branch_name
+                        }));
+                      }}
+                      getOptionLabel={(opt) => opt.name}
+                      getOptionSubLabel={(opt) => opt.code}
+                    />
 
-                  <AsyncSearchableSelect
-                    label="Rekanan Tujuan"
-                    required
-                    placeholder="Pilih Rekanan..."
-                    searchPlaceholder="Cari penerima / mitra..."
-                    emptyText="Rekanan tidak ditemukan."
-                    value={form.counterparty_id}
-                    selectedLabel={form.counterparty_name}
-                    fetchOptions={fetchCounterparties}
-                    onSelectOption={(opt) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        counterparty_id: opt ? String(opt.id) : "",
-                        counterparty_name: opt ? opt.name || opt.code || "" : ""
-                      }))
-                    }
-                    getOptionLabel={(opt) => opt.name}
-                    getOptionSubLabel={(opt) => opt.code}
-                  />
-                </div>
+                    <AsyncSearchableSelect
+                      label="Rekanan Tujuan"
+                      required
+                      placeholder="Pilih Rekanan..."
+                      searchPlaceholder="Cari penerima / mitra..."
+                      emptyText="Rekanan tidak ditemukan."
+                      value={form.counterparty_id}
+                      selectedLabel={form.counterparty_name}
+                      fetchOptions={fetchCounterparties}
+                      onSelectOption={(opt) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          counterparty_id: opt ? String(opt.id) : "",
+                          counterparty_name: opt
+                            ? opt.name || opt.code || ""
+                            : ""
+                        }))
+                      }
+                      getOptionLabel={(opt) => opt.name}
+                      getOptionSubLabel={(opt) => opt.code}
+                    />
+                  </div>
+                )}
 
                 {/* Armada & Catatan */}
                 <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 space-y-3">
                   <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400">
-                    Armada &amp; Catatan Pengeluaran
+                    {isQc
+                      ? "Pemeriksaan Mutu & Catatan Quality Control (QC)"
+                      : "Armada & Catatan Pengeluaran"}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium mb-1">
-                        No. Polisi Armada (vehicle_plate) *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={form.vehicle_plate}
-                        onChange={(e) =>
-                          setForm({ ...form, vehicle_plate: e.target.value })
-                        }
-                        placeholder="Contoh: E 9123 AB"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 uppercase font-mono text-xs"
-                      />
-                    </div>
+                    {!isQc && (
+                      <>
+                        <div>
+                          <label className="block text-xs font-medium mb-1">
+                            No. Polisi Armada (vehicle_plate) *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={form.vehicle_plate}
+                            onChange={(e) =>
+                              setForm({ ...form, vehicle_plate: e.target.value })
+                            }
+                            placeholder="Contoh: E 9123 AB"
+                            className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 uppercase font-mono text-xs"
+                          />
+                        </div>
 
-                    <div>
-                      <label className="block text-xs font-medium mb-1">
-                        Nama Pengemudi (driver_name) *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={form.driver_name}
-                        onChange={(e) =>
-                          setForm({ ...form, driver_name: e.target.value })
-                        }
-                        placeholder="Nama driver"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs"
-                      />
-                    </div>
+                        <div>
+                          <label className="block text-xs font-medium mb-1">
+                            Nama Pengemudi (driver_name) *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={form.driver_name}
+                            onChange={(e) =>
+                              setForm({ ...form, driver_name: e.target.value })
+                            }
+                            placeholder="Nama driver"
+                            className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs"
+                          />
+                        </div>
+                      </>
+                    )}
 
-                    <div>
+                    <div className={isQc ? "sm:col-span-3" : ""}>
                       <label className="block text-xs font-medium mb-1">
-                        Catatan (notes)
+                        {isQc
+                          ? "Catatan Pemeriksaan Mutu / QC (notes)"
+                          : "Catatan (notes)"}
                       </label>
                       <input
                         type="text"
@@ -2186,7 +2333,11 @@ export default function OutboundOrderIndexPage() {
                         onChange={(e) =>
                           setForm({ ...form, notes: e.target.value })
                         }
-                        placeholder="Catatan tujuan / bongkar..."
+                        placeholder={
+                          isQc
+                            ? "Hasil cek mutu muat, kondisi karung, bebas hama..."
+                            : "Catatan tujuan / bongkar..."
+                        }
                         className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-xs"
                       />
                     </div>
@@ -2207,14 +2358,20 @@ export default function OutboundOrderIndexPage() {
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={addFormItem}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 cursor-pointer"
-                    >
-                      <Icon icon="solar:add-circle-linear" width="15" height="15" />
-                      Tambah Baris
-                    </button>
+                    {!isQc && (
+                      <button
+                        type="button"
+                        onClick={addFormItem}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 cursor-pointer"
+                      >
+                        <Icon
+                          icon="solar:add-circle-linear"
+                          width="15"
+                          height="15"
+                        />
+                        Tambah Baris
+                      </button>
+                    )}
                   </div>
 
                   <div className="space-y-2.5">
@@ -2226,7 +2383,8 @@ export default function OutboundOrderIndexPage() {
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                           <AsyncSearchableSelect
                             label="Stapel Asal (stapel_id)"
-                            required
+                            required={!isQc}
+                            disabled={isQc}
                             placeholder="Pilih Stapel..."
                             searchPlaceholder="Cari kode stapel..."
                             emptyText="Stapel tidak ditemukan."
@@ -2249,6 +2407,7 @@ export default function OutboundOrderIndexPage() {
 
                           <AsyncSearchableSelect
                             label="Batch Stok (Opsional / FIFO-FEFO)"
+                            disabled={isQc}
                             placeholder="Otomatis FIFO/FEFO atau pilih batch..."
                             searchPlaceholder="Cari kode batch..."
                             emptyText="Batch stok tidak ditemukan pada stapel ini."
@@ -2291,7 +2450,8 @@ export default function OutboundOrderIndexPage() {
 
                           <AsyncSearchableSelect
                             label="Komoditas (commodity_id)"
-                            required
+                            required={!isQc}
+                            disabled={isQc}
                             placeholder="Pilih Komoditas..."
                             searchPlaceholder="Cari komoditas..."
                             emptyText="Komoditas tidak ditemukan."
@@ -2312,7 +2472,8 @@ export default function OutboundOrderIndexPage() {
 
                           <AsyncSearchableSelect
                             label="Kemasan (packaging_type_id)"
-                            required
+                            required={!isQc}
+                            disabled={isQc}
                             placeholder="Pilih Kemasan..."
                             searchPlaceholder="Cari kemasan..."
                             emptyText="Kemasan tidak ditemukan."
@@ -2343,7 +2504,8 @@ export default function OutboundOrderIndexPage() {
                               type="number"
                               min="1"
                               step="1"
-                              required
+                              required={!isQc}
+                              disabled={isQc}
                               value={item.qty_bags}
                               onChange={(e) =>
                                 handleItemChange(idx, {
@@ -2351,7 +2513,7 @@ export default function OutboundOrderIndexPage() {
                                 })
                               }
                               placeholder="0"
-                              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs font-mono"
+                              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs font-mono disabled:opacity-60"
                             />
                           </div>
 
@@ -2363,7 +2525,8 @@ export default function OutboundOrderIndexPage() {
                               type="number"
                               min="0.01"
                               step="0.01"
-                              required
+                              required={!isQc}
+                              disabled={isQc}
                               value={item.net_weight_kg}
                               onChange={(e) =>
                                 handleItemChange(idx, {
@@ -2371,13 +2534,15 @@ export default function OutboundOrderIndexPage() {
                                 })
                               }
                               placeholder="0.00"
-                              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs font-mono"
+                              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs font-mono disabled:opacity-60"
                             />
                           </div>
 
                           <div className="flex-1">
                             <label className="block text-xs font-medium mb-1">
-                              Keterangan Item (remarks)
+                              {isQc
+                                ? "Catatan QC Item (remarks)"
+                                : "Keterangan Item (remarks)"}
                             </label>
                             <input
                               type="text"
@@ -2385,12 +2550,16 @@ export default function OutboundOrderIndexPage() {
                               onChange={(e) =>
                                 handleItemChange(idx, { remarks: e.target.value })
                               }
-                              placeholder="Opsional..."
+                              placeholder={
+                                isQc
+                                  ? "Hasil cek mutu batch/karung..."
+                                  : "Opsional..."
+                              }
                               className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-xs"
                             />
                           </div>
 
-                          {form.items.length > 1 && (
+                          {!isQc && form.items.length > 1 && (
                             <button
                               type="button"
                               onClick={() => removeFormItem(idx)}
@@ -2424,7 +2593,11 @@ export default function OutboundOrderIndexPage() {
                     disabled={submitting}
                     className="px-4 py-2 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
                   >
-                    {submitting ? "Menyimpan..." : "Simpan"}
+                    {submitting
+                      ? "Menyimpan..."
+                      : isQc
+                      ? "Simpan Catatan QC"
+                      : "Simpan"}
                   </button>
                 </div>
               </form>
@@ -2433,7 +2606,7 @@ export default function OutboundOrderIndexPage() {
         )}
 
         {/* Modal Konfirmasi Hapus Custom */}
-        {deleteTarget && (
+        {canDelete && !isQc && !isSecurity && deleteTarget && (
           <div
             onClick={() => !deleting && setDeleteTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -2544,89 +2717,97 @@ export default function OutboundOrderIndexPage() {
               </div>
 
               {/* Banner Alur Dokumen TTD Kagud */}
-              <div className="p-3.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5">
-                  <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                    Dokumen Persetujuan Kepala Gudang (Kagud)
+              {!isSecurity && (
+                <div className="p-3.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                      Dokumen Persetujuan Kepala Gudang (Kagud)
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {detailSignedDocUrl
+                        ? `Dokumen terunggah: ${
+                            detailRow.approved_doc_name || "Dokumen TTD Kagud"
+                          }`
+                        : "Cetak/unduh formulir A4, minta TTD Kagud, lalu unggah kembali untuk approval."}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-500">
-                    {detailSignedDocUrl
-                      ? `Dokumen terunggah: ${
-                          detailRow.approved_doc_name || "Dokumen TTD Kagud"
-                        }`
-                      : "Cetak/unduh formulir A4, minta TTD Kagud, lalu unggah kembali untuk approval."}
-                  </div>
-                </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={printingId === detailRow.id}
-                    onClick={(e) => handleDownloadApprovalDoc(detailRow, e)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 cursor-pointer"
-                  >
-                    <Icon icon="solar:printer-linear" width="15" height="15" />
-                    Cetak / Simpan PDF
-                  </button>
-
-                  {detailSignedDocUrl && (
-                    <a
-                      href={detailSignedDocUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={printingId === detailRow.id}
+                      onClick={(e) => handleDownloadApprovalDoc(detailRow, e)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 cursor-pointer"
                     >
                       <Icon
-                        icon="solar:document-check-linear"
+                        icon="solar:printer-linear"
                         width="15"
                         height="15"
                       />
-                      Lihat File TTD
-                    </a>
-                  )}
+                      Cetak / Simpan PDF
+                    </button>
 
-                  {String(
-                    detailRow.approval_status || "PENDING"
-                  ).toUpperCase() === "PENDING" &&
-                    String(detailRow.status || "DRAFT").toUpperCase() !==
-                      "CANCELLED" && (
-                      <button
-                        type="button"
-                        onClick={(e) => openApproveUploadModal(detailRow, e)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 cursor-pointer"
+                    {detailSignedDocUrl && (
+                      <a
+                        href={detailSignedDocUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300"
                       >
                         <Icon
-                          icon="solar:upload-minimalistic-linear"
+                          icon="solar:document-check-linear"
                           width="15"
                           height="15"
                         />
-                        Upload TTD Kagud
-                      </button>
+                        Lihat File TTD
+                      </a>
                     )}
 
-                  {String(
-                    detailRow.approval_status || "PENDING"
-                  ).toUpperCase() === "APPROVED" &&
-                    String(detailRow.status || "DRAFT").toUpperCase() ===
-                      "DRAFT" && (
-                      <button
-                        type="button"
-                        disabled={postingId === detailRow.id}
-                        onClick={(e) => handlePostOrder(detailRow, e)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-                      >
-                        <Icon
-                          icon="solar:check-read-linear"
-                          width="15"
-                          height="15"
-                        />
-                        {postingId === detailRow.id
-                          ? "Memposting..."
-                          : "Posting Stok"}
-                      </button>
-                    )}
+                    {canApprove &&
+                      String(
+                        detailRow.approval_status || "PENDING"
+                      ).toUpperCase() === "PENDING" &&
+                      String(detailRow.status || "DRAFT").toUpperCase() !==
+                        "CANCELLED" && (
+                        <button
+                          type="button"
+                          onClick={(e) => openApproveUploadModal(detailRow, e)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-600 text-white hover:bg-sky-700 cursor-pointer"
+                        >
+                          <Icon
+                            icon="solar:upload-minimalistic-linear"
+                            width="15"
+                            height="15"
+                          />
+                          Upload TTD Kagud
+                        </button>
+                      )}
+
+                    {canApprove &&
+                      String(
+                        detailRow.approval_status || "PENDING"
+                      ).toUpperCase() === "APPROVED" &&
+                      String(detailRow.status || "DRAFT").toUpperCase() ===
+                        "DRAFT" && (
+                        <button
+                          type="button"
+                          disabled={postingId === detailRow.id}
+                          onClick={(e) => handlePostOrder(detailRow, e)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          <Icon
+                            icon="solar:check-read-linear"
+                            width="15"
+                            height="15"
+                          />
+                          {postingId === detailRow.id
+                            ? "Memposting..."
+                            : "Posting Stok"}
+                        </button>
+                      )}
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs border-t border-slate-100 dark:border-slate-800 pt-3.5">
                 <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
@@ -2685,7 +2866,9 @@ export default function OutboundOrderIndexPage() {
 
                 {detailRow.notes && (
                   <div className="sm:col-span-2 p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
-                    <div className="text-[11px] text-slate-400">Catatan</div>
+                    <div className="text-[11px] text-slate-400">
+                      Catatan Pengeluaran / QC
+                    </div>
                     <div className="text-slate-700 dark:text-slate-200 mt-0.5">
                       {detailRow.notes}
                     </div>
@@ -2772,20 +2955,22 @@ export default function OutboundOrderIndexPage() {
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                {String(detailRow.status || "DRAFT").toUpperCase() ===
-                  "DRAFT" && (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      const target = detailRow;
-                      setDetailRow(null);
-                      openEditModal(target, e);
-                    }}
-                    className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
-                  >
-                    Edit Order
-                  </button>
-                )}
+                {canEdit &&
+                  !isSecurity &&
+                  String(detailRow.status || "DRAFT").toUpperCase() ===
+                    "DRAFT" && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        const target = detailRow;
+                        setDetailRow(null);
+                        openEditModal(target, e);
+                      }}
+                      className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
+                    >
+                      {isQc ? "Catatan QC" : "Edit Order"}
+                    </button>
+                  )}
                 <button
                   type="button"
                   onClick={() => setDetailRow(null)}
