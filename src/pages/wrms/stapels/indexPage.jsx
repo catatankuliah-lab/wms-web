@@ -90,7 +90,6 @@ const STATUS_FILL_PALETTE = {
     left: "#94a3b8",
     right: "#64748b",
     bar: "bg-slate-400",
-    boxFilled: "bg-emerald-500 border-emerald-600 text-white",
     boxEmpty:
       "bg-white border-slate-200 text-slate-300 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-700"
   },
@@ -99,7 +98,6 @@ const STATUS_FILL_PALETTE = {
     left: "#10b981",
     right: "#059669",
     bar: "bg-emerald-500",
-    boxFilled: "bg-emerald-500 border-emerald-600 text-white",
     boxEmpty:
       "bg-white border-slate-200 text-slate-300 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-700"
   },
@@ -108,7 +106,6 @@ const STATUS_FILL_PALETTE = {
     left: "#6366f1",
     right: "#4f46e5",
     bar: "bg-indigo-600",
-    boxFilled: "bg-emerald-500 border-emerald-600 text-white",
     boxEmpty:
       "bg-white border-slate-200 text-slate-300 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-700"
   },
@@ -117,7 +114,6 @@ const STATUS_FILL_PALETTE = {
     left: "#a855f7",
     right: "#7e22ce",
     bar: "bg-purple-500",
-    boxFilled: "bg-emerald-500 border-emerald-600 text-white",
     boxEmpty:
       "bg-white border-slate-200 text-slate-300 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-700"
   },
@@ -126,10 +122,70 @@ const STATUS_FILL_PALETTE = {
     left: "#ef4444",
     right: "#dc2626",
     bar: "bg-red-500",
-    boxFilled: "bg-emerald-500 border-emerald-600 text-white",
     boxEmpty:
       "bg-white border-slate-200 text-slate-300 dark:bg-slate-950 dark:border-slate-800 dark:text-slate-700"
   }
+};
+
+const ORIGIN_PALETTES = [
+  {
+    key: "emerald",
+    top: "#34d399",
+    left: "#10b981",
+    right: "#059669",
+    boxClass: "bg-emerald-500 border-emerald-600 text-white",
+    dotClass: "bg-emerald-500"
+  },
+  {
+    key: "blue",
+    top: "#60a5fa",
+    left: "#3b82f6",
+    right: "#2563eb",
+    boxClass: "bg-blue-500 border-blue-600 text-white",
+    dotClass: "bg-blue-500"
+  },
+  {
+    key: "amber",
+    top: "#fbbf24",
+    left: "#f59e0b",
+    right: "#d97706",
+    boxClass: "bg-amber-500 border-amber-600 text-white",
+    dotClass: "bg-amber-500"
+  },
+  {
+    key: "violet",
+    top: "#a78bfa",
+    left: "#8b5cf6",
+    right: "#7c3aed",
+    boxClass: "bg-violet-500 border-violet-600 text-white",
+    dotClass: "bg-violet-500"
+  },
+  {
+    key: "cyan",
+    top: "#22d3ee",
+    left: "#06b6d4",
+    right: "#0891b2",
+    boxClass: "bg-cyan-500 border-cyan-600 text-white",
+    dotClass: "bg-cyan-500"
+  },
+  {
+    key: "rose",
+    top: "#fb7185",
+    left: "#f43f5e",
+    right: "#e11d48",
+    boxClass: "bg-rose-500 border-rose-600 text-white",
+    dotClass: "bg-rose-500"
+  }
+];
+
+const getOriginTheme = (originKey = "") => {
+  const normalized = String(originKey || "").trim();
+  if (!normalized) return ORIGIN_PALETTES[0];
+  let hash = 0;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash = (hash * 31 + normalized.charCodeAt(i)) >>> 0;
+  }
+  return ORIGIN_PALETTES[hash % ORIGIN_PALETTES.length];
 };
 
 const getBagMetrics = (row) => {
@@ -162,7 +218,132 @@ const getBagMetrics = (row) => {
   return { currentBags, maxBags, pct };
 };
 
-function StapelVisualizer({ stapel }) {
+const buildBagAssignments = (currentBags, batches = [], stapel = {}) => {
+  const activeBatches = Array.isArray(batches)
+    ? batches.filter((b) => Number(b.qty_bags ?? b.remaining_qty_bags ?? 0) > 0)
+    : [];
+
+  const fallbackOrigin = pickText(
+    stapel,
+    ["counterparty.name", "supplier.name", "origin_name", "origin"],
+    "Pengiriman Umum"
+  );
+  const fallbackOriginKey = pickText(
+    stapel,
+    ["counterparty_id", "counterparty.id", "origin_id"],
+    fallbackOrigin
+  );
+  const fallbackCommodityDesc = pickText(
+    stapel,
+    [
+      "commodity.description",
+      "commodity.desc",
+      "commodity.name",
+      "commodity_description",
+      "commodity_name"
+    ],
+    "Komoditas Gudang"
+  );
+
+  const slots = [];
+  const legendMap = new Map();
+
+  for (const b of activeBatches) {
+    const bagsCount = Math.max(
+      0,
+      Math.round(Number(b.qty_bags ?? b.remaining_qty_bags ?? 0))
+    );
+    if (bagsCount <= 0) continue;
+
+    const originName = pickText(
+      b,
+      [
+        "counterparty.name",
+        "counterparty.code",
+        "supplier.name",
+        "origin_name",
+        "origin"
+      ],
+      fallbackOrigin
+    );
+    const originKey = pickText(
+      b,
+      ["counterparty_id", "counterparty.id", "supplier_id", "origin_id"],
+      originName
+    );
+    const commodityName = pickText(
+      b,
+      ["commodity.name", "commodity_name"],
+      "Komoditas"
+    );
+    const commodityDescRaw = pickText(
+      b,
+      [
+        "commodity.description",
+        "commodity.desc",
+        "commodity_description",
+        "description"
+      ],
+      ""
+    );
+    const packagingName = pickText(
+      b,
+      ["packagingType.name", "packaging_name"],
+      ""
+    );
+    const batchCode = pickText(b, ["batch_code", "code"], "");
+
+    const commodityDesc = commodityDescRaw
+      ? `${commodityName} — ${commodityDescRaw}`
+      : packagingName
+      ? `${commodityName} (${packagingName})`
+      : commodityName;
+
+    const theme = getOriginTheme(originKey);
+    if (!legendMap.has(originKey)) {
+      legendMap.set(originKey, {
+        key: originKey,
+        label: originName,
+        theme
+      });
+    }
+
+    for (let i = 0; i < bagsCount && slots.length < currentBags; i += 1) {
+      slots.push({
+        originName,
+        originKey,
+        commodityDesc,
+        batchCode,
+        theme
+      });
+    }
+  }
+
+  while (slots.length < currentBags) {
+    const theme = getOriginTheme(fallbackOriginKey);
+    if (!legendMap.has(fallbackOriginKey)) {
+      legendMap.set(fallbackOriginKey, {
+        key: fallbackOriginKey,
+        label: fallbackOrigin,
+        theme
+      });
+    }
+    slots.push({
+      originName: fallbackOrigin,
+      originKey: fallbackOriginKey,
+      commodityDesc: fallbackCommodityDesc,
+      batchCode: "",
+      theme
+    });
+  }
+
+  return {
+    slots,
+    legends: Array.from(legendMap.values())
+  };
+};
+
+function StapelVisualizer({ stapel, batches = [] }) {
   const [viewMode, setViewMode] = useState("ISOMETRIC");
 
   const status = String(stapel?.status || "EMPTY").toUpperCase();
@@ -170,6 +351,11 @@ function StapelVisualizer({ stapel }) {
   const { currentBags, maxBags, pct } = useMemo(
     () => getBagMetrics(stapel),
     [stapel]
+  );
+
+  const { slots: bagSlots, legends } = useMemo(
+    () => buildBagAssignments(currentBags, batches, stapel),
+    [currentBags, batches, stapel]
   );
 
   const computedLayersFromBags = Math.ceil(
@@ -188,25 +374,51 @@ function StapelVisualizer({ stapel }) {
   );
   const activeFrontRows = Math.ceil(bagsInActiveLayer / LAYER_COLS);
 
+  const getSlotMeta = (bagIndexZeroBased) => {
+    const meta = bagSlots[bagIndexZeroBased];
+    if (!meta) {
+      return {
+        originName: "Pengiriman Umum",
+        commodityDesc: "Komoditas Gudang",
+        batchCode: "",
+        theme: ORIGIN_PALETTES[0]
+      };
+    }
+    return meta;
+  };
+
+  const formatBagTooltip = (bagNumber, extraPos, isFilled, meta) => {
+    if (!isFilled) {
+      return `Karung #${bagNumber} (${extraPos}) — Slot Kosong`;
+    }
+    const batchPart = meta.batchCode ? ` • Batch: ${meta.batchCode}` : "";
+    return `${meta.commodityDesc} • Asal Pengiriman: ${meta.originName}${batchPart} (${extraPos})`;
+  };
+
   // Grid 20x20 khusus untuk Tampak Atas
   const topCells = useMemo(() => {
     const cells = [];
     for (let d = 0; d < LAYER_DEPTH; d += 1) {
       for (let c = 0; c < LAYER_COLS; c += 1) {
         const idx = d * LAYER_COLS + c;
+        const bagIdx = layerStartBag + idx;
+        const isFilled = idx < bagsInActiveLayer;
+        const meta = getSlotMeta(bagIdx);
+
         cells.push({
           key: `top-${d}-${c}`,
-          bagNumber: layerStartBag + idx + 1,
+          bagNumber: bagIdx + 1,
           rowNum: d + 1,
           colNum: c + 1,
-          isFilled: idx < bagsInActiveLayer
+          isFilled,
+          meta
         });
       }
     }
     return cells;
-  }, [activeLayer, bagsInActiveLayer, layerStartBag]);
+  }, [activeLayer, bagsInActiveLayer, layerStartBag, bagSlots]);
 
-  // Tampak Depan / Belakang: 20 kotak penuh, hijau sesuai isi baris aktif
+  // Tampak Depan / Belakang: 20 kotak penuh, warna sesuai asal pengiriman isi baris aktif
   const frontBackLineBoxes = useMemo(() => {
     const frontRowStart = Math.max(0, activeFrontRows - 1) * LAYER_COLS;
     const frontRowCount = Math.max(
@@ -216,33 +428,43 @@ function StapelVisualizer({ stapel }) {
 
     const list = Array.from({ length: LAYER_COLS }).map((_, c) => {
       const colIndex = viewMode === "BACK" ? LAYER_COLS - 1 - c : c;
+      const isFilled = colIndex < frontRowCount;
+      const bagIdx = layerStartBag + frontRowStart + colIndex;
+      const meta = getSlotMeta(bagIdx);
+
       return {
         key: `${viewMode}-col-${c}`,
         colNum: colIndex + 1,
-        isFilled: colIndex < frontRowCount
+        isFilled,
+        meta
       };
     });
 
     return { list, frontRowCount, activeRowNum: Math.max(1, activeFrontRows) };
-  }, [viewMode, bagsInActiveLayer, activeFrontRows]);
+  }, [viewMode, bagsInActiveLayer, activeFrontRows, layerStartBag, bagSlots]);
 
-  // Tampak Kiri / Kanan: 20 kotak penuh, hijau sesuai kedalaman yang terisi
+  // Tampak Kiri / Kanan: 20 kotak penuh, warna sesuai asal pengiriman pada kedalaman aktif
   const leftRightFullBoxes = useMemo(() => {
     const filledOnSide = Math.min(LAYER_DEPTH, activeFrontRows);
 
     const list = Array.from({ length: LAYER_DEPTH }).map((_, idx) => {
       const slotIndex = viewMode === "RIGHT" ? LAYER_DEPTH - 1 - idx : idx;
+      const isFilled = slotIndex < filledOnSide;
+      const bagIdx = layerStartBag + slotIndex * LAYER_COLS;
+      const meta = getSlotMeta(bagIdx);
+
       return {
         key: `${viewMode}-side-${idx}`,
         slotNum: slotIndex + 1,
-        isFilled: slotIndex < filledOnSide
+        isFilled,
+        meta
       };
     });
 
     return { list, filledOnSide };
-  }, [viewMode, activeFrontRows]);
+  }, [viewMode, activeFrontRows, layerStartBag, bagSlots]);
 
-  // Susunan isometrik kotak karung (1 kotak = 1 karung) pada layer aktif — centered di viewBox 640x240
+  // Susunan isometrik kotak karung (1 kotak = 1 karung) pada layer aktif
   const isoBoxes = useMemo(() => {
     const cx = 320;
     const baseY = 90;
@@ -256,8 +478,10 @@ function StapelVisualizer({ stapel }) {
     for (let d = 0; d < LAYER_DEPTH; d += 1) {
       for (let c = 0; c < LAYER_COLS; c += 1) {
         const idx = d * LAYER_COLS + c;
+        const bagIdx = layerStartBag + idx;
         const isFilled = idx < bagsInActiveLayer;
-        const bagNumber = layerStartBag + idx + 1;
+        const bagNumber = bagIdx + 1;
+        const meta = getSlotMeta(bagIdx);
 
         const x0 = cx + (c - d) * stepX;
         const y0 = baseY + (c + d) * stepY;
@@ -269,6 +493,7 @@ function StapelVisualizer({ stapel }) {
           key: `iso-${d}-${c}`,
           bagNumber,
           isFilled,
+          meta,
           sortKey: d * 100 + c,
           topPts: `${x0.toFixed(1)},${(y0 - h).toFixed(1)} ${x1.toFixed(
             1
@@ -290,7 +515,7 @@ function StapelVisualizer({ stapel }) {
     }
 
     return items.sort((a, b) => a.sortKey - b.sortKey);
-  }, [bagsInActiveLayer, layerStartBag]);
+  }, [bagsInActiveLayer, layerStartBag, bagSlots]);
 
   return (
     <div className="p-4 rounded-2xl bg-slate-50/90 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 space-y-3">
@@ -338,6 +563,26 @@ function StapelVisualizer({ stapel }) {
         </div>
       </div>
 
+      {/* Legenda Warna Asal Pengiriman */}
+      {legends.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 text-[11px]">
+          <span className="font-semibold text-slate-500 dark:text-slate-400 mr-1">
+            Asal Pengiriman:
+          </span>
+          {legends.map((item) => (
+            <span
+              key={item.key}
+              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-slate-50 dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 text-slate-700 dark:text-slate-200 font-medium"
+            >
+              <span
+                className={`w-2.5 h-2.5 rounded-[2px] shrink-0 ${item.theme.dotClass}`}
+              />
+              <span>{item.label}</span>
+            </span>
+          ))}
+        </div>
+      )}
+
       {/* Selector Layer (Susun ke Atas) */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-950 border border-slate-200/80 dark:border-slate-800 text-[11px]">
         <span className="font-semibold text-slate-600 dark:text-slate-300">
@@ -383,26 +628,30 @@ function StapelVisualizer({ stapel }) {
             {isoBoxes.map((box) => (
               <g key={box.key}>
                 <title>
-                  Karung #{box.bagNumber} (Layer {activeLayer}) —{" "}
-                  {box.isFilled ? "Terisi" : "Kosong"}
+                  {formatBagTooltip(
+                    box.bagNumber,
+                    `Layer ${activeLayer}`,
+                    box.isFilled,
+                    box.meta
+                  )}
                 </title>
                 {box.isFilled ? (
                   <>
                     <polygon
                       points={box.leftPts}
-                      fill={palette.left}
+                      fill={box.meta.theme.left}
                       stroke="#ffffff"
                       strokeWidth="0.4"
                     />
                     <polygon
                       points={box.rightPts}
-                      fill={palette.right}
+                      fill={box.meta.theme.right}
                       stroke="#ffffff"
                       strokeWidth="0.4"
                     />
                     <polygon
                       points={box.topPts}
-                      fill={palette.top}
+                      fill={box.meta.theme.top}
                       stroke="#ffffff"
                       strokeWidth="0.45"
                     />
@@ -470,11 +719,14 @@ function StapelVisualizer({ stapel }) {
               {topCells.map((cell) => (
                 <div
                   key={cell.key}
-                  title={`Karung #${cell.bagNumber} (Baris ${cell.rowNum}, Kolom ${cell.colNum}) — ${
-                    cell.isFilled ? "Terisi" : "Kosong"
-                  }`}
+                  title={formatBagTooltip(
+                    cell.bagNumber,
+                    `Baris ${cell.rowNum}, Kolom ${cell.colNum}`,
+                    cell.isFilled,
+                    cell.meta
+                  )}
                   className={`h-5 rounded-[2px] border flex items-center justify-center text-[7px] font-mono ${
-                    cell.isFilled ? palette.boxFilled : palette.boxEmpty
+                    cell.isFilled ? cell.meta.theme.boxClass : palette.boxEmpty
                   }`}
                 >
                   {cell.isFilled ? "■" : "·"}
@@ -502,11 +754,14 @@ function StapelVisualizer({ stapel }) {
               {frontBackLineBoxes.list.map((box) => (
                 <div
                   key={box.key}
-                  title={`Kolom ${box.colNum} — ${
-                    box.isFilled ? "Terisi" : "Kosong"
-                  }`}
+                  title={formatBagTooltip(
+                    box.colNum,
+                    `Kolom ${box.colNum}, Baris #${frontBackLineBoxes.activeRowNum}`,
+                    box.isFilled,
+                    box.meta
+                  )}
                   className={`h-8 rounded-md border flex items-center justify-center text-[10px] font-mono font-semibold ${
-                    box.isFilled ? palette.boxFilled : palette.boxEmpty
+                    box.isFilled ? box.meta.theme.boxClass : palette.boxEmpty
                   }`}
                 >
                   {box.colNum}
@@ -518,7 +773,7 @@ function StapelVisualizer({ stapel }) {
                 {viewMode === "FRONT" ? "Kiri (Kol 1)" : "Kanan (Kol 20)"}
               </span>
               <span>
-                {frontBackLineBoxes.frontRowCount} / {LAYER_COLS} kotak hijau di
+                {frontBackLineBoxes.frontRowCount} / {LAYER_COLS} kotak terisi di
                 layer {activeLayer}
               </span>
               <span>
@@ -539,11 +794,14 @@ function StapelVisualizer({ stapel }) {
               {leftRightFullBoxes.list.map((box) => (
                 <div
                   key={box.key}
-                  title={`Slot ${box.slotNum} — ${
-                    box.isFilled ? "Terisi" : "Kosong"
-                  }`}
+                  title={formatBagTooltip(
+                    box.slotNum,
+                    `Slot ${box.slotNum}`,
+                    box.isFilled,
+                    box.meta
+                  )}
                   className={`h-8 rounded-md border flex items-center justify-center text-[10px] font-mono font-semibold ${
-                    box.isFilled ? palette.boxFilled : palette.boxEmpty
+                    box.isFilled ? box.meta.theme.boxClass : palette.boxEmpty
                   }`}
                 >
                   {box.slotNum}
@@ -555,7 +813,7 @@ function StapelVisualizer({ stapel }) {
                 {viewMode === "LEFT" ? "Sisi Depan (1)" : "Sisi Belakang (20)"}
               </span>
               <span>
-                {leftRightFullBoxes.filledOnSide} / {LAYER_DEPTH} kotak hijau di
+                {leftRightFullBoxes.filledOnSide} / {LAYER_DEPTH} kotak terisi di
                 layer {activeLayer}
               </span>
               <span>
@@ -897,7 +1155,12 @@ export default function StapelIndexPage() {
 
   const openDetailModal = async (row) => {
     setDetailRow(row);
-    setDetailBatches([]);
+    const embeddedBatches = Array.isArray(row?.stockBatches)
+      ? row.stockBatches
+      : Array.isArray(row?.batches)
+      ? row.batches
+      : [];
+    setDetailBatches(embeddedBatches);
     setLoadingBatches(true);
 
     try {
@@ -908,18 +1171,23 @@ export default function StapelIndexPage() {
         })
       ]);
 
+      let mergedDetail = row;
       if (detailRes.status === "fulfilled") {
         const detailData =
           detailRes.value.data?.data || detailRes.value.data || {};
-        setDetailRow((prev) =>
-          prev ? { ...prev, ...detailData } : detailData
-        );
+        mergedDetail = { ...row, ...detailData };
+        setDetailRow((prev) => (prev ? { ...prev, ...detailData } : detailData));
       }
 
       if (batchesRes.status === "fulfilled") {
         setDetailBatches(extractList(batchesRes.value.data));
       } else {
-        setDetailBatches([]);
+        const fallbackList = Array.isArray(mergedDetail?.stockBatches)
+          ? mergedDetail.stockBatches
+          : Array.isArray(mergedDetail?.batches)
+          ? mergedDetail.batches
+          : [];
+        setDetailBatches(fallbackList);
       }
     } finally {
       setLoadingBatches(false);
@@ -2081,7 +2349,7 @@ export default function StapelIndexPage() {
               </div>
 
               {/* Visualisasi Karung Stapel */}
-              <StapelVisualizer stapel={detailRow} />
+              <StapelVisualizer stapel={detailRow} batches={detailBatches} />
 
               {/* Progress Bar Utilisasi Kapasitas */}
               <div className="p-3.5 rounded-xl bg-slate-50/80 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-2">

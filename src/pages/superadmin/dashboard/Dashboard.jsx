@@ -10,15 +10,6 @@ const formatKg = (val) => {
   return `${num.toLocaleString("id-ID", { maximumFractionDigits: 2 })} kg`;
 };
 
-const formatTon = (val) => {
-  const num = Number(val || 0) / 1000;
-  if (Number.isNaN(num)) return "0,00 Ton";
-  return `${num.toLocaleString("id-ID", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  })} Ton`;
-};
-
 const formatDateTime = (val) => {
   if (!val) return "-";
   const d = new Date(val);
@@ -820,11 +811,11 @@ export default function SuperAdminDashboard() {
               <span className="text-slate-600 dark:text-slate-300 font-medium">
                 Okupansi Kapasitas:{" "}
                 <strong className="text-slate-900 dark:text-white">
-                  {formatTon(globalStats.totalStockKg)}
+                  {formatKg(globalStats.totalStockKg)}
                 </strong>{" "}
                 dari{" "}
                 <strong className="text-slate-700 dark:text-slate-200">
-                  {formatTon(globalStats.totalCapacityKg)}
+                  {formatKg(globalStats.totalCapacityKg)}
                 </strong>
               </span>
               <span className={`font-bold ${overallTheme.textClass} dark:text-indigo-200`}>
@@ -852,7 +843,7 @@ export default function SuperAdminDashboard() {
                   Pemasukan Hari Ini (Inbound)
                 </p>
                 <p className="text-xl md:text-2xl font-bold mt-1">
-                  {formatTon(globalStats.todayInboundKg)}
+                  {formatKg(globalStats.todayInboundKg)}
                 </p>
               </div>
               <div className="p-2.5 rounded-lg bg-white/20">
@@ -860,8 +851,7 @@ export default function SuperAdminDashboard() {
               </div>
             </div>
             <p className="text-xs text-emerald-50 mt-3">
-              {globalStats.todayInboundCount} transaksi masuk ·{" "}
-              {formatKg(globalStats.todayInboundKg)}
+              {globalStats.todayInboundCount} transaksi masuk
             </p>
           </Link>
 
@@ -875,7 +865,7 @@ export default function SuperAdminDashboard() {
                   Pengeluaran Hari Ini (Outbound)
                 </p>
                 <p className="text-xl md:text-2xl font-bold mt-1">
-                  {formatTon(globalStats.todayOutboundKg)}
+                  {formatKg(globalStats.todayOutboundKg)}
                 </p>
               </div>
               <div className="p-2.5 rounded-lg bg-white/20">
@@ -883,8 +873,7 @@ export default function SuperAdminDashboard() {
               </div>
             </div>
             <p className="text-xs text-rose-50 mt-3">
-              {globalStats.todayOutboundCount} DO keluar ·{" "}
-              {formatKg(globalStats.todayOutboundKg)}
+              {globalStats.todayOutboundCount} DO keluar
             </p>
           </Link>
 
@@ -898,7 +887,7 @@ export default function SuperAdminDashboard() {
                   Selisih Arus Hari Ini
                 </p>
                 <p className="text-xl md:text-2xl font-bold mt-1">
-                  {`${globalStats.netTodayKg >= 0 ? "+" : ""}${formatTon(
+                  {`${globalStats.netTodayKg >= 0 ? "+" : ""}${formatKg(
                     globalStats.netTodayKg
                   )}`}
                 </p>
@@ -908,7 +897,7 @@ export default function SuperAdminDashboard() {
               </div>
             </div>
             <p className="text-xs text-blue-100 mt-3">
-              Total Stok: {formatTon(globalStats.totalStockKg)} ({batchesCount} Batch)
+              Total Stok: {formatKg(globalStats.totalStockKg)} ({batchesCount} Batch)
             </p>
           </Link>
 
@@ -1074,7 +1063,7 @@ export default function SuperAdminDashboard() {
                   <div>
                     <div className="flex justify-between text-xs mb-1">
                       <span className="text-slate-500">
-                        {formatTon(comp.totalStockKg)} / {formatTon(comp.totalCapacityKg)}
+                        {formatKg(comp.totalStockKg)} / {formatKg(comp.totalCapacityKg)}
                       </span>
                       <span className={`font-bold ${theme.textClass}`}>
                         {comp.occupancyPct.toFixed(1)}%
@@ -1222,13 +1211,13 @@ export default function SuperAdminDashboard() {
                       <div className="w-full xl:w-96 shrink-0 space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-semibold text-slate-700 dark:text-slate-200">
-                            {formatTon(unit.stockKg)}{" "}
+                            {formatKg(unit.stockKg)}{" "}
                             <span className="font-normal text-slate-400">
-                              / {formatTon(unit.capKg)}
+                              / {formatKg(unit.capKg)}
                             </span>
                           </span>
                           <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                            Sisa: {formatTon(unit.availableKg)}
+                            Sisa: {formatKg(unit.availableKg)}
                           </span>
                           <span
                             className={`px-2 py-0.5 rounded border text-[10px] font-bold ${uTheme.badgeClass}`}
@@ -1283,7 +1272,7 @@ export default function SuperAdminDashboard() {
                                   <span className={`w-2 h-2 rounded-full ${zTheme.dotClass}`} />
                                   <span className="text-xs font-bold">{z.name}</span>
                                   <span className="text-[11px] text-slate-400">
-                                    ({formatTon(z.stockKg)} / {formatTon(z.capKg)})
+                                    ({formatKg(z.stockKg)} / {formatKg(z.capKg)})
                                   </span>
                                 </div>
                                 <span className={`text-xs font-bold ${zTheme.textClass}`}>
@@ -1305,7 +1294,7 @@ export default function SuperAdminDashboard() {
                                         </div>
                                         <div className="text-[11px] text-slate-400">
                                           Komoditas: <span className="text-slate-600 dark:text-slate-300 font-medium">{st.commodity_name}</span> ·{" "}
-                                          {formatTon(st.stockKg)} / {formatTon(st.capKg)}
+                                          {formatKg(st.stockKg)} / {formatKg(st.capKg)}
                                         </div>
                                       </div>
 
