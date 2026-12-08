@@ -1,9 +1,17 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  useContext
+} from "react";
 import { Icon } from "@iconify/react";
 import DashboardLayout from "../../../components/layout/DashboardLayout";
 import api from "../../../services/api";
+import { AuthContext } from "../../../context/AuthContext";
 
 const ENDPOINT = "/stock-mutations";
 
@@ -390,6 +398,12 @@ const createEmptyForm = () => ({
 });
 
 export default function StockMutationIndexPage() {
+  const { permissions } = useContext(AuthContext);
+  const { canCreate, canEdit, canDelete, canApprove } =
+    permissions.getModuleAccess("stock_mutations");
+  const isComplexScoped = Boolean(permissions?.scopedComplexId);
+  const isUnitScoped = Boolean(permissions?.scopedUnitId);
+
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -645,7 +659,7 @@ export default function StockMutationIndexPage() {
     return [];
   };
 
-  // Cetak / Print Preview Dokumen Mutasi Stok (Format sesuai gambar)
+  // Cetak / Print Preview Dokumen Mutasi Stok
   const handleDownloadApprovalDoc = async (row, e) => {
     e?.stopPropagation();
     if (!row) return;
@@ -918,6 +932,7 @@ export default function StockMutationIndexPage() {
   // Buka Modal Upload Dokumen TTD Kagud / Proses ACC
   const openApproveUploadModal = (row, e) => {
     e?.stopPropagation();
+    if (!canApprove) return;
     setApproveTarget(row);
     setApprovalStatusInput("APPROVED");
     setSignedFile(null);
@@ -925,10 +940,9 @@ export default function StockMutationIndexPage() {
     setPostImmediatelyInput(false);
   };
 
-  // Submit Keputusan & File TTD Kagud -> field Multer = document_file
   const handleConfirmUploadApproval = async (e) => {
     e.preventDefault();
-    if (!approveTarget) return;
+    if (!approveTarget || !canApprove) return;
 
     const docNo = resolveDocNumber(approveTarget);
     setUploadingApproval(true);
@@ -978,10 +992,10 @@ export default function StockMutationIndexPage() {
     }
   };
 
-  // Upload / Ganti File Bukti ACC dari Modal Detail (POST /:id/upload-doc)
+  // Upload / Ganti File Bukti ACC dari Modal Detail
   const handleUploadApprovedDoc = async (e) => {
     e.preventDefault();
-    if (!detailRow || !docUploadFile) return;
+    if (!detailRow || !docUploadFile || !canApprove) return;
 
     setUploadingDoc(true);
     try {
@@ -1014,15 +1028,16 @@ export default function StockMutationIndexPage() {
     }
   };
 
-  // Posting Stok (POST /:id/post)
+  // Posting Stok
   const openPostModal = (row, e) => {
     e?.stopPropagation();
+    if (!canApprove) return;
     setPostTarget(row);
     setRequireDocInput(false);
   };
 
   const handleConfirmPost = async () => {
-    if (!postTarget) return;
+    if (!postTarget || !canApprove) return;
     const docNo = resolveDocNumber(postTarget);
 
     setPosting(true);
@@ -1053,16 +1068,17 @@ export default function StockMutationIndexPage() {
     }
   };
 
-  // Batalkan Transaksi (PATCH /:id/cancel)
+  // Batalkan Transaksi
   const openCancelModal = (row, e) => {
     e?.stopPropagation();
+    if (!canEdit) return;
     setCancelTarget(row);
     setCancelReasonInput("");
   };
 
   const handleConfirmCancel = async (e) => {
     e.preventDefault();
-    if (!cancelTarget) return;
+    if (!cancelTarget || !canEdit) return;
     const docNo = resolveDocNumber(cancelTarget);
 
     setCancelling(true);
@@ -1129,12 +1145,13 @@ export default function StockMutationIndexPage() {
   }, [form.items]);
 
   const openAddModal = () => {
+    if (!canCreate) return;
     setEditingId(null);
     setForm({
       ...createEmptyForm(),
-      complex_id: complexFilterId || "",
+      complex_id: complexFilterId || permissions?.scopedComplexId || "",
       complex_name: complexFilterName || "",
-      warehouse_unit_id: unitFilterId || "",
+      warehouse_unit_id: unitFilterId || permissions?.scopedUnitId || "",
       warehouse_unit_name: unitFilterName || ""
     });
     setFeedback({ type: "", message: "" });
@@ -1143,6 +1160,7 @@ export default function StockMutationIndexPage() {
 
   const openEditModal = async (row, e) => {
     e?.stopPropagation();
+    if (!canEdit) return;
     setEditingId(row.id);
     setFeedback({ type: "", message: "" });
 
@@ -1287,6 +1305,7 @@ export default function StockMutationIndexPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (editingId ? !canEdit : !canCreate) return;
     setFeedback({ type: "", message: "" });
 
     if (!form.complex_id) {
@@ -1433,11 +1452,12 @@ export default function StockMutationIndexPage() {
 
   const openDeleteConfirm = (row, e) => {
     e?.stopPropagation();
+    if (!canDelete) return;
     setDeleteTarget(row);
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !canDelete) return;
     const label = resolveDocNumber(deleteTarget);
 
     setDeleting(true);
@@ -1468,6 +1488,7 @@ export default function StockMutationIndexPage() {
   const endIndex = Math.min(page * limit, totalItems);
   const detailItems = resolveItems(detailRow);
   const detailSignedDocUrl = resolveSignedDocUrl(detailRow);
+  const hasAnyRowAction = canApprove || canEdit || canDelete;
 
   return (
     <DashboardLayout>
@@ -1513,7 +1534,9 @@ export default function StockMutationIndexPage() {
               Mutasi Stok Internal
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              Buat dokumen mutasi stok antar stapel/zona, unduh formulir untuk TTD Kepala Gudang (Kagud), lalu unggah kembali untuk approval.
+              {canCreate || canApprove
+                ? "Buat dokumen mutasi stok antar stapel/zona, unduh formulir untuk TTD Kepala Gudang (Kagud), lalu unggah kembali untuk approval."
+                : "Pantau riwayat dan rincian dokumen mutasi stok internal antar stapel/zona."}
             </p>
           </div>
 
@@ -1533,14 +1556,16 @@ export default function StockMutationIndexPage() {
               Refresh
             </button>
 
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
-            >
-              <Icon icon="solar:add-circle-linear" width="17" height="17" />
-              Buat Mutasi Stok
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
+              >
+                <Icon icon="solar:add-circle-linear" width="17" height="17" />
+                Buat Mutasi Stok
+              </button>
+            )}
           </div>
         </div>
 
@@ -1663,43 +1688,47 @@ export default function StockMutationIndexPage() {
                   />
                 </div>
 
-                <div className="w-48">
-                  <AsyncSearchableSelect
-                    placeholder="Filter Kompleks..."
-                    searchPlaceholder="Cari kompleks..."
-                    emptyText="Kompleks tidak ditemukan."
-                    value={complexFilterId}
-                    selectedLabel={complexFilterName}
-                    fetchOptions={fetchComplexes}
-                    onSelectOption={(opt) => {
-                      setComplexFilterId(opt ? String(opt.id) : "");
-                      setComplexFilterName(opt ? opt.name || opt.code || "" : "");
-                      setUnitFilterId("");
-                      setUnitFilterName("");
-                      setPage(1);
-                    }}
-                    getOptionLabel={(opt) => opt.name}
-                    getOptionSubLabel={(opt) => opt.code}
-                  />
-                </div>
+                {!isComplexScoped && !isUnitScoped && (
+                  <div className="w-48">
+                    <AsyncSearchableSelect
+                      placeholder="Filter Kompleks..."
+                      searchPlaceholder="Cari kompleks..."
+                      emptyText="Kompleks tidak ditemukan."
+                      value={complexFilterId}
+                      selectedLabel={complexFilterName}
+                      fetchOptions={fetchComplexes}
+                      onSelectOption={(opt) => {
+                        setComplexFilterId(opt ? String(opt.id) : "");
+                        setComplexFilterName(opt ? opt.name || opt.code || "" : "");
+                        setUnitFilterId("");
+                        setUnitFilterName("");
+                        setPage(1);
+                      }}
+                      getOptionLabel={(opt) => opt.name}
+                      getOptionSubLabel={(opt) => opt.code}
+                    />
+                  </div>
+                )}
 
-                <div className="w-48">
-                  <AsyncSearchableSelect
-                    placeholder="Filter Unit Gudang..."
-                    searchPlaceholder="Cari unit..."
-                    emptyText="Unit tidak ditemukan."
-                    value={unitFilterId}
-                    selectedLabel={unitFilterName}
-                    fetchOptions={fetchUnitsForFilter}
-                    onSelectOption={(opt) => {
-                      setUnitFilterId(opt ? String(opt.id) : "");
-                      setUnitFilterName(opt ? opt.name || opt.code || "" : "");
-                      setPage(1);
-                    }}
-                    getOptionLabel={(opt) => opt.name}
-                    getOptionSubLabel={(opt) => opt.code}
-                  />
-                </div>
+                {!isUnitScoped && (
+                  <div className="w-48">
+                    <AsyncSearchableSelect
+                      placeholder="Filter Unit Gudang..."
+                      searchPlaceholder="Cari unit..."
+                      emptyText="Unit tidak ditemukan."
+                      value={unitFilterId}
+                      selectedLabel={unitFilterName}
+                      fetchOptions={fetchUnitsForFilter}
+                      onSelectOption={(opt) => {
+                        setUnitFilterId(opt ? String(opt.id) : "");
+                        setUnitFilterName(opt ? opt.name || opt.code || "" : "");
+                        setPage(1);
+                      }}
+                      getOptionLabel={(opt) => opt.name}
+                      getOptionSubLabel={(opt) => opt.code}
+                    />
+                  </div>
+                )}
 
                 <label className="inline-flex items-center gap-1.5 text-xs text-slate-500">
                   <span>Tampil:</span>
@@ -1790,7 +1819,9 @@ export default function StockMutationIndexPage() {
             </div>
           ) : rows.length === 0 ? (
             <div className="py-14 text-center text-sm text-slate-400">
-              Belum ada data transaksi Mutasi Stok. Klik &ldquo;Buat Mutasi Stok&rdquo; untuk membuat transaksi baru.
+              {canCreate
+                ? 'Belum ada data transaksi Mutasi Stok. Klik "Buat Mutasi Stok" untuk membuat transaksi baru.'
+                : "Belum ada data transaksi Mutasi Stok."}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -1805,7 +1836,7 @@ export default function StockMutationIndexPage() {
                     <th className="py-3 px-4">Kuantitas</th>
                     <th className="py-3 px-4">Dokumen TTD Kagud</th>
                     <th className="py-3 px-4">Status / Approval</th>
-                    <th className="py-3 px-4 text-right">Aksi</th>
+                    {hasAnyRowAction && <th className="py-3 px-4 text-right">Aksi</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -1944,7 +1975,8 @@ export default function StockMutationIndexPage() {
                               </a>
                             )}
 
-                            {status === "DRAFT" &&
+                            {canApprove &&
+                              status === "DRAFT" &&
                               approvalStatus !== "APPROVED" && (
                                 <button
                                   type="button"
@@ -1984,66 +2016,69 @@ export default function StockMutationIndexPage() {
                             </span>
                           </div>
                         </td>
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
-                          {approvalStatus === "APPROVED" &&
-                            status === "DRAFT" && (
-                              <button
-                                type="button"
-                                disabled={posting}
-                                onClick={(e) => openPostModal(row, e)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-                              >
-                                <Icon
-                                  icon="solar:check-read-linear"
-                                  width="14"
-                                  height="14"
-                                />
-                                Posting
-                              </button>
+                        {hasAnyRowAction && (
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                            {canApprove &&
+                              approvalStatus === "APPROVED" &&
+                              status === "DRAFT" && (
+                                <button
+                                  type="button"
+                                  disabled={posting}
+                                  onClick={(e) => openPostModal(row, e)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                                >
+                                  <Icon
+                                    icon="solar:check-read-linear"
+                                    width="14"
+                                    height="14"
+                                  />
+                                  Posting
+                                </button>
+                              )}
+
+                            {canEdit && status === "DRAFT" && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={(e) => openEditModal(row, e)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
+                                >
+                                  <Icon
+                                    icon="solar:pen-linear"
+                                    width="14"
+                                    height="14"
+                                  />
+                                  {approvalStatus === "REJECTED"
+                                    ? "Revisi"
+                                    : "Edit"}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={(e) => openCancelModal(row, e)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 cursor-pointer"
+                                >
+                                  Batal
+                                </button>
+                              </>
                             )}
 
-                          {status === "DRAFT" && (
-                            <>
+                            {canDelete && status !== "POSTED" && (
                               <button
                                 type="button"
-                                onClick={(e) => openEditModal(row, e)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
+                                onClick={(e) => openDeleteConfirm(row, e)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
                               >
                                 <Icon
-                                  icon="solar:pen-linear"
+                                  icon="solar:trash-bin-trash-linear"
                                   width="14"
                                   height="14"
                                 />
-                                {approvalStatus === "REJECTED"
-                                  ? "Revisi"
-                                  : "Edit"}
+                                Hapus
                               </button>
-
-                              <button
-                                type="button"
-                                onClick={(e) => openCancelModal(row, e)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 cursor-pointer"
-                              >
-                                Batal
-                              </button>
-                            </>
-                          )}
-
-                          {status !== "POSTED" && (
-                            <button
-                              type="button"
-                              onClick={(e) => openDeleteConfirm(row, e)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
-                            >
-                              <Icon
-                                icon="solar:trash-bin-trash-linear"
-                                width="14"
-                                height="14"
-                              />
-                              Hapus
-                            </button>
-                          )}
-                        </td>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -2111,7 +2146,7 @@ export default function StockMutationIndexPage() {
         </div>
 
         {/* Modal Upload Dokumen TTD Kagud -> approval_status APPROVED / REJECTED */}
-        {approveTarget && (
+        {canApprove && approveTarget && (
           <div
             onClick={() => !uploadingApproval && setApproveTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -2296,7 +2331,7 @@ export default function StockMutationIndexPage() {
         )}
 
         {/* Modal Form Tambah / Edit Mutasi Stok */}
-        {formOpen && (
+        {(canCreate || canEdit) && formOpen && (
           <div
             onClick={() => !submitting && setFormOpen(false)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -2819,7 +2854,7 @@ export default function StockMutationIndexPage() {
         )}
 
         {/* Modal Konfirmasi Posting Stok */}
-        {postTarget && (
+        {canApprove && postTarget && (
           <div
             onClick={() => !posting && setPostTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -2885,7 +2920,7 @@ export default function StockMutationIndexPage() {
         )}
 
         {/* Modal Batalkan Transaksi */}
-        {cancelTarget && (
+        {canEdit && cancelTarget && (
           <div
             onClick={() => !cancelling && setCancelTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -2944,7 +2979,7 @@ export default function StockMutationIndexPage() {
         )}
 
         {/* Modal Konfirmasi Hapus Custom */}
-        {deleteTarget && (
+        {canDelete && deleteTarget && (
           <div
             onClick={() => !deleting && setDeleteTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -3105,8 +3140,9 @@ export default function StockMutationIndexPage() {
                       </a>
                     )}
 
-                    {String(detailRow.status || "DRAFT").toUpperCase() ===
-                      "DRAFT" &&
+                    {canApprove &&
+                      String(detailRow.status || "DRAFT").toUpperCase() ===
+                        "DRAFT" &&
                       String(
                         detailRow.approval_status || "PENDING"
                       ).toUpperCase() !== "APPROVED" && (
@@ -3124,9 +3160,10 @@ export default function StockMutationIndexPage() {
                         </button>
                       )}
 
-                    {String(
-                      detailRow.approval_status || "PENDING"
-                    ).toUpperCase() === "APPROVED" &&
+                    {canApprove &&
+                      String(
+                        detailRow.approval_status || "PENDING"
+                      ).toUpperCase() === "APPROVED" &&
                       String(detailRow.status || "DRAFT").toUpperCase() ===
                         "DRAFT" && (
                         <button
@@ -3151,26 +3188,28 @@ export default function StockMutationIndexPage() {
                 </div>
 
                 {/* Upload Susulan / Ganti Bukti TTD Langsung */}
-                <form
-                  onSubmit={handleUploadApprovedDoc}
-                  className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"
-                >
-                  <input
-                    type="file"
-                    accept=".pdf,.jpg,.jpeg,.png"
-                    onChange={(e) =>
-                      setDocUploadFile(e.target.files?.[0] || null)
-                    }
-                    className="text-[11px] max-w-[230px] file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!docUploadFile || uploadingDoc}
-                    className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 cursor-pointer"
+                {canApprove && (
+                  <form
+                    onSubmit={handleUploadApprovedDoc}
+                    className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"
                   >
-                    {uploadingDoc ? "Mengunggah..." : "Unggah Bukti File"}
-                  </button>
-                </form>
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png"
+                      onChange={(e) =>
+                        setDocUploadFile(e.target.files?.[0] || null)
+                      }
+                      className="text-[11px] max-w-[230px] file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!docUploadFile || uploadingDoc}
+                      className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 cursor-pointer"
+                    >
+                      {uploadingDoc ? "Mengunggah..." : "Unggah Bukti File"}
+                    </button>
+                  </form>
+                )}
 
                 {detailSignedDocUrl &&
                   isImageFile(
@@ -3347,37 +3386,39 @@ export default function StockMutationIndexPage() {
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                {String(detailRow.status || "DRAFT").toUpperCase() ===
-                  "DRAFT" && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        const target = detailRow;
-                        setDetailRow(null);
-                        openEditModal(target, e);
-                      }}
-                      className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
-                    >
-                      {String(detailRow.approval_status || "").toUpperCase() ===
-                      "REJECTED"
-                        ? "Revisi Dokumen"
-                        : "Edit Dokumen"}
-                    </button>
+                {canEdit &&
+                  String(detailRow.status || "DRAFT").toUpperCase() ===
+                    "DRAFT" && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          const target = detailRow;
+                          setDetailRow(null);
+                          openEditModal(target, e);
+                        }}
+                        className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
+                      >
+                        {String(
+                          detailRow.approval_status || ""
+                        ).toUpperCase() === "REJECTED"
+                          ? "Revisi Dokumen"
+                          : "Edit Dokumen"}
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        const target = detailRow;
-                        setDetailRow(null);
-                        openCancelModal(target, e);
-                      }}
-                      className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
-                    >
-                      Batalkan
-                    </button>
-                  </>
-                )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          const target = detailRow;
+                          setDetailRow(null);
+                          openCancelModal(target, e);
+                        }}
+                        className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+                      >
+                        Batalkan
+                      </button>
+                    </>
+                  )}
 
                 <button
                   type="button"

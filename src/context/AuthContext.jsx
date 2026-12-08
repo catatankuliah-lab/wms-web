@@ -1,42 +1,32 @@
-import { createContext, useState } from "react";
+import { createContext, useMemo, useState } from "react";
+import {
+  ALLOWED_WRMS_ROLES,
+  ROLE_BASE_PATHS,
+  getWrmsDashboardPath,
+  getWrmsPermissions,
+  normalizeWrmsRole
+} from "../utils/permissions";
 
 /* eslint-disable react-refresh/only-export-components */
 export const AuthContext = createContext();
 
-export const ALLOWED_WRMS_ROLES = [
-  "SUPERADMIN",
-  "COMPLEX_HEAD",
-  "UNIT_HEAD",
-  "QC_OFFICER",
-  "WEIGH_CLERK",
-  "SECURITY"
-];
-
-export const getWrmsDashboardPath = (role) => {
-  const cleanRole = String(role || "").trim().toUpperCase();
-  switch (cleanRole) {
-    case "SUPERADMIN":
-      return "/super-admin/dashboard";
-    case "COMPLEX_HEAD":
-    case "UNIT_HEAD":
-    case "QC_OFFICER":
-    case "WEIGH_CLERK":
-    case "SECURITY":
-      return "/super-admin/dashboard";
-    default:
-      return "/login";
-  }
+export {
+  ALLOWED_WRMS_ROLES,
+  ROLE_BASE_PATHS,
+  getWrmsDashboardPath,
+  normalizeWrmsRole
 };
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
     const token = localStorage.getItem("jwt_token");
-    const role = String(localStorage.getItem("user_role") || "").trim().toUpperCase();
+    const role = normalizeWrmsRole(localStorage.getItem("user_role"));
     const nama = localStorage.getItem("user_name") || "";
     const username = localStorage.getItem("user_username") || "";
     const email = localStorage.getItem("user_email") || "";
     const id = localStorage.getItem("user_id") || "";
-    const assigned_complex_id = localStorage.getItem("assigned_complex_id") || null;
+    const assigned_complex_id =
+      localStorage.getItem("assigned_complex_id") || null;
     const assigned_unit_id = localStorage.getItem("assigned_unit_id") || null;
 
     if (token && role && ALLOWED_WRMS_ROLES.includes(role)) {
@@ -81,8 +71,10 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
+  const permissions = useMemo(() => getWrmsPermissions(user), [user]);
+
   return (
-    <AuthContext.Provider value={{ user, setUser, loading, logout }}>
+    <AuthContext.Provider value={{ user, setUser, loading, logout, permissions }}>
       {children}
     </AuthContext.Provider>
   );

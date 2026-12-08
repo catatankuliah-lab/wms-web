@@ -1,9 +1,17 @@
 /* eslint-disable react-hooks/exhaustive-deps */
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  useContext
+} from "react";
 import { Icon } from "@iconify/react";
 import DashboardLayout from "../../../components/layout/DashboardLayout";
 import api from "../../../services/api";
+import { AuthContext } from "../../../context/AuthContext";
 
 const ENDPOINT = "/stock-opnames";
 
@@ -401,6 +409,12 @@ const createEmptyForm = () => ({
 });
 
 export default function StockOpnameIndexPage() {
+  const { permissions } = useContext(AuthContext);
+  const { canCreate, canEdit, canDelete, canApprove } =
+    permissions.getModuleAccess("stock_opnames");
+  const isUnitScoped = Boolean(permissions?.scopedUnitId);
+  const isComplexScoped = Boolean(permissions?.scopedComplexId);
+
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -968,6 +982,7 @@ export default function StockOpnameIndexPage() {
   // Buka Modal Upload Dokumen TTD Kagud / Proses ACC
   const openApproveUploadModal = (row, e) => {
     e?.stopPropagation();
+    if (!canApprove) return;
     setApproveTarget(row);
     setApprovalStatusInput("APPROVED");
     setSignedFile(null);
@@ -978,7 +993,7 @@ export default function StockOpnameIndexPage() {
   // Submit Keputusan & File TTD Kagud -> field Multer = document_file
   const handleConfirmUploadApproval = async (e) => {
     e.preventDefault();
-    if (!approveTarget) return;
+    if (!approveTarget || !canApprove) return;
 
     const docNo = resolveDocNumber(approveTarget);
     setUploadingApproval(true);
@@ -1031,7 +1046,7 @@ export default function StockOpnameIndexPage() {
   // Upload / Ganti File Bukti ACC dari Modal Detail (POST /:id/upload-doc)
   const handleUploadApprovedDoc = async (e) => {
     e.preventDefault();
-    if (!detailRow || !docUploadFile) return;
+    if (!detailRow || !docUploadFile || !canApprove) return;
 
     setUploadingDoc(true);
     try {
@@ -1064,12 +1079,13 @@ export default function StockOpnameIndexPage() {
   // Posting Penyesuaian Stok (POST /:id/post)
   const openPostModal = (row, e) => {
     e?.stopPropagation();
+    if (!canApprove) return;
     setPostTarget(row);
     setRequireDocInput(false);
   };
 
   const handleConfirmPost = async () => {
-    if (!postTarget) return;
+    if (!postTarget || !canApprove) return;
     const docNo = resolveDocNumber(postTarget);
 
     setPosting(true);
@@ -1103,13 +1119,14 @@ export default function StockOpnameIndexPage() {
   // Batalkan Dokumen (PATCH /:id/cancel)
   const openCancelModal = (row, e) => {
     e?.stopPropagation();
+    if (!canApprove) return;
     setCancelTarget(row);
     setCancelReasonInput("");
   };
 
   const handleConfirmCancel = async (e) => {
     e.preventDefault();
-    if (!cancelTarget) return;
+    if (!cancelTarget || !canApprove) return;
     const docNo = resolveDocNumber(cancelTarget);
 
     setCancelling(true);
@@ -1195,6 +1212,7 @@ export default function StockOpnameIndexPage() {
   }, [form.items]);
 
   const openAddModal = () => {
+    if (!canCreate) return;
     setEditingId(null);
     setForm({
       ...createEmptyForm(),
@@ -1202,7 +1220,7 @@ export default function StockOpnameIndexPage() {
       bulog_branch_name: branchFilterName || "",
       complex_id: complexFilterId || "",
       complex_name: complexFilterName || "",
-      warehouse_unit_id: unitFilterId || "",
+      warehouse_unit_id: unitFilterId || permissions?.scopedUnitId || "",
       warehouse_unit_name: unitFilterName || ""
     });
     setFeedback({ type: "", message: "" });
@@ -1211,6 +1229,7 @@ export default function StockOpnameIndexPage() {
 
   const openEditModal = async (row, e) => {
     e?.stopPropagation();
+    if (!canEdit) return;
     setEditingId(row.id);
     setFeedback({ type: "", message: "" });
 
@@ -1347,6 +1366,7 @@ export default function StockOpnameIndexPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (editingId ? !canEdit : !canCreate) return;
     setFeedback({ type: "", message: "" });
 
     if (!form.bulog_branch_id) {
@@ -1510,11 +1530,12 @@ export default function StockOpnameIndexPage() {
 
   const openDeleteConfirm = (row, e) => {
     e?.stopPropagation();
+    if (!canDelete) return;
     setDeleteTarget(row);
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !canDelete) return;
     const label = resolveDocNumber(deleteTarget);
 
     setDeleting(true);
@@ -1591,7 +1612,9 @@ export default function StockOpnameIndexPage() {
               Stock Opname (Hitung Fisik)
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              Catat hasil hitung fisik stok per batch &amp; stapel, cetak Berita Acara untuk TTD Kepala Gudang (Kagud), unggah bukti ACC, lalu posting penyesuaian saldo.
+              {canCreate
+                ? "Catat hasil hitung fisik stok per batch & stapel, cetak Berita Acara untuk TTD Kepala Gudang (Kagud), unggah bukti ACC, lalu posting penyesuaian saldo."
+                : "Review hasil hitung fisik stok per batch & stapel, cetak Berita Acara, serta verifikasi & posting penyesuaian saldo."}
             </p>
           </div>
 
@@ -1611,14 +1634,16 @@ export default function StockOpnameIndexPage() {
               Refresh
             </button>
 
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
-            >
-              <Icon icon="solar:add-circle-linear" width="17" height="17" />
-              Buat Stock Opname
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
+              >
+                <Icon icon="solar:add-circle-linear" width="17" height="17" />
+                Buat Stock Opname
+              </button>
+            )}
           </div>
         </div>
 
@@ -1753,61 +1778,71 @@ export default function StockOpnameIndexPage() {
                   />
                 </div>
 
-                <div className="w-44">
-                  <AsyncSearchableSelect
-                    placeholder="Filter Kancab..."
-                    searchPlaceholder="Cari Kancab BULOG..."
-                    emptyText="Kancab tidak ditemukan."
-                    value={branchFilterId}
-                    selectedLabel={branchFilterName}
-                    fetchOptions={fetchBranches}
-                    onSelectOption={(opt) => {
-                      setBranchFilterId(opt ? String(opt.id) : "");
-                      setBranchFilterName(opt ? opt.name || opt.code || "" : "");
-                      setPage(1);
-                    }}
-                    getOptionLabel={(opt) => opt.name}
-                    getOptionSubLabel={(opt) => opt.code}
-                  />
-                </div>
+                {!isUnitScoped && !isComplexScoped && (
+                  <>
+                    <div className="w-44">
+                      <AsyncSearchableSelect
+                        placeholder="Filter Kancab..."
+                        searchPlaceholder="Cari Kancab BULOG..."
+                        emptyText="Kancab tidak ditemukan."
+                        value={branchFilterId}
+                        selectedLabel={branchFilterName}
+                        fetchOptions={fetchBranches}
+                        onSelectOption={(opt) => {
+                          setBranchFilterId(opt ? String(opt.id) : "");
+                          setBranchFilterName(
+                            opt ? opt.name || opt.code || "" : ""
+                          );
+                          setPage(1);
+                        }}
+                        getOptionLabel={(opt) => opt.name}
+                        getOptionSubLabel={(opt) => opt.code}
+                      />
+                    </div>
 
-                <div className="w-44">
-                  <AsyncSearchableSelect
-                    placeholder="Filter Kompleks..."
-                    searchPlaceholder="Cari kompleks..."
-                    emptyText="Kompleks tidak ditemukan."
-                    value={complexFilterId}
-                    selectedLabel={complexFilterName}
-                    fetchOptions={fetchComplexes}
-                    onSelectOption={(opt) => {
-                      setComplexFilterId(opt ? String(opt.id) : "");
-                      setComplexFilterName(opt ? opt.name || opt.code || "" : "");
-                      setUnitFilterId("");
-                      setUnitFilterName("");
-                      setPage(1);
-                    }}
-                    getOptionLabel={(opt) => opt.name}
-                    getOptionSubLabel={(opt) => opt.code}
-                  />
-                </div>
+                    <div className="w-44">
+                      <AsyncSearchableSelect
+                        placeholder="Filter Kompleks..."
+                        searchPlaceholder="Cari kompleks..."
+                        emptyText="Kompleks tidak ditemukan."
+                        value={complexFilterId}
+                        selectedLabel={complexFilterName}
+                        fetchOptions={fetchComplexes}
+                        onSelectOption={(opt) => {
+                          setComplexFilterId(opt ? String(opt.id) : "");
+                          setComplexFilterName(
+                            opt ? opt.name || opt.code || "" : ""
+                          );
+                          setUnitFilterId("");
+                          setUnitFilterName("");
+                          setPage(1);
+                        }}
+                        getOptionLabel={(opt) => opt.name}
+                        getOptionSubLabel={(opt) => opt.code}
+                      />
+                    </div>
+                  </>
+                )}
 
-                <div className="w-44">
-                  <AsyncSearchableSelect
-                    placeholder="Filter Unit Gudang..."
-                    searchPlaceholder="Cari unit..."
-                    emptyText="Unit tidak ditemukan."
-                    value={unitFilterId}
-                    selectedLabel={unitFilterName}
-                    fetchOptions={fetchUnitsForFilter}
-                    onSelectOption={(opt) => {
-                      setUnitFilterId(opt ? String(opt.id) : "");
-                      setUnitFilterName(opt ? opt.name || opt.code || "" : "");
-                      setPage(1);
-                    }}
-                    getOptionLabel={(opt) => opt.name}
-                    getOptionSubLabel={(opt) => opt.code}
-                  />
-                </div>
+                {!isUnitScoped && (
+                  <div className="w-44">
+                    <AsyncSearchableSelect
+                      placeholder="Filter Unit Gudang..."
+                      searchPlaceholder="Cari unit..."
+                      emptyText="Unit tidak ditemukan."
+                      value={unitFilterId}
+                      selectedLabel={unitFilterName}
+                      fetchOptions={fetchUnitsForFilter}
+                      onSelectOption={(opt) => {
+                        setUnitFilterId(opt ? String(opt.id) : "");
+                        setUnitFilterName(opt ? opt.name || opt.code || "" : "");
+                        setPage(1);
+                      }}
+                      getOptionLabel={(opt) => opt.name}
+                      getOptionSubLabel={(opt) => opt.code}
+                    />
+                  </div>
+                )}
 
                 <label className="inline-flex items-center gap-1.5 text-xs text-slate-500">
                   <span>Tampil:</span>
@@ -1898,7 +1933,9 @@ export default function StockOpnameIndexPage() {
             </div>
           ) : rows.length === 0 ? (
             <div className="py-14 text-center text-sm text-slate-400">
-              Belum ada data dokumen Stock Opname. Klik &ldquo;Buat Stock Opname&rdquo; untuk membuat dokumen baru.
+              {canCreate
+                ? 'Belum ada data dokumen Stock Opname. Klik "Buat Stock Opname" untuk membuat dokumen baru.'
+                : "Belum ada data dokumen Stock Opname."}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -2053,7 +2090,8 @@ export default function StockOpnameIndexPage() {
                               </a>
                             )}
 
-                            {status === "DRAFT" &&
+                            {canApprove &&
+                              status === "DRAFT" &&
                               approvalStatus !== "APPROVED" && (
                                 <button
                                   type="button"
@@ -2094,7 +2132,8 @@ export default function StockOpnameIndexPage() {
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
-                          {approvalStatus === "APPROVED" &&
+                          {canApprove &&
+                            approvalStatus === "APPROVED" &&
                             status === "DRAFT" && (
                               <button
                                 type="button"
@@ -2113,32 +2152,36 @@ export default function StockOpnameIndexPage() {
 
                           {status === "DRAFT" && (
                             <>
-                              <button
-                                type="button"
-                                onClick={(e) => openEditModal(row, e)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
-                              >
-                                <Icon
-                                  icon="solar:pen-linear"
-                                  width="14"
-                                  height="14"
-                                />
-                                {approvalStatus === "REJECTED"
-                                  ? "Revisi"
-                                  : "Edit"}
-                              </button>
+                              {canEdit && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => openEditModal(row, e)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
+                                >
+                                  <Icon
+                                    icon="solar:pen-linear"
+                                    width="14"
+                                    height="14"
+                                  />
+                                  {approvalStatus === "REJECTED"
+                                    ? "Revisi"
+                                    : "Edit"}
+                                </button>
+                              )}
 
-                              <button
-                                type="button"
-                                onClick={(e) => openCancelModal(row, e)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 cursor-pointer"
-                              >
-                                Batal
-                              </button>
+                              {canApprove && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => openCancelModal(row, e)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 cursor-pointer"
+                                >
+                                  Batal
+                                </button>
+                              )}
                             </>
                           )}
 
-                          {status !== "POSTED" && (
+                          {canDelete && status !== "POSTED" && (
                             <button
                               type="button"
                               onClick={(e) => openDeleteConfirm(row, e)}
@@ -2220,7 +2263,7 @@ export default function StockOpnameIndexPage() {
         </div>
 
         {/* Modal Upload Dokumen TTD Kagud -> approval_status APPROVED / REJECTED */}
-        {approveTarget && (
+        {canApprove && approveTarget && (
           <div
             onClick={() => !uploadingApproval && setApproveTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -2401,7 +2444,7 @@ export default function StockOpnameIndexPage() {
         )}
 
         {/* Modal Form Tambah / Edit Stock Opname */}
-        {formOpen && (
+        {(canCreate || canEdit) && formOpen && (
           <div
             onClick={() => !submitting && setFormOpen(false)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -2958,7 +3001,7 @@ export default function StockOpnameIndexPage() {
         )}
 
         {/* Modal Konfirmasi Posting Penyesuaian Stok */}
-        {postTarget && (
+        {canApprove && postTarget && (
           <div
             onClick={() => !posting && setPostTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -3020,7 +3063,7 @@ export default function StockOpnameIndexPage() {
         )}
 
         {/* Modal Batalkan Dokumen */}
-        {cancelTarget && (
+        {canApprove && cancelTarget && (
           <div
             onClick={() => !cancelling && setCancelTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -3079,7 +3122,7 @@ export default function StockOpnameIndexPage() {
         )}
 
         {/* Modal Konfirmasi Hapus Custom */}
-        {deleteTarget && (
+        {canDelete && deleteTarget && (
           <div
             onClick={() => !deleting && setDeleteTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -3238,8 +3281,9 @@ export default function StockOpnameIndexPage() {
                       </a>
                     )}
 
-                    {String(detailRow.status || "DRAFT").toUpperCase() ===
-                      "DRAFT" &&
+                    {canApprove &&
+                      String(detailRow.status || "DRAFT").toUpperCase() ===
+                        "DRAFT" &&
                       String(
                         detailRow.approval_status || "PENDING"
                       ).toUpperCase() !== "APPROVED" && (
@@ -3257,9 +3301,10 @@ export default function StockOpnameIndexPage() {
                         </button>
                       )}
 
-                    {String(
-                      detailRow.approval_status || "PENDING"
-                    ).toUpperCase() === "APPROVED" &&
+                    {canApprove &&
+                      String(
+                        detailRow.approval_status || "PENDING"
+                      ).toUpperCase() === "APPROVED" &&
                       String(detailRow.status || "DRAFT").toUpperCase() ===
                         "DRAFT" && (
                         <button
@@ -3284,26 +3329,28 @@ export default function StockOpnameIndexPage() {
                 </div>
 
                 {/* Upload Susulan / Ganti Bukti TTD Langsung */}
-                <form
-                  onSubmit={handleUploadApprovedDoc}
-                  className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"
-                >
-                  <input
-                    type="file"
-                    accept=".pdf,.jpg,.jpeg,.png"
-                    onChange={(e) =>
-                      setDocUploadFile(e.target.files?.[0] || null)
-                    }
-                    className="text-[11px] max-w-[230px] file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!docUploadFile || uploadingDoc}
-                    className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 cursor-pointer"
+                {canApprove && (
+                  <form
+                    onSubmit={handleUploadApprovedDoc}
+                    className="pt-2.5 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs"
                   >
-                    {uploadingDoc ? "Mengunggah..." : "Unggah Bukti File"}
-                  </button>
-                </form>
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png"
+                      onChange={(e) =>
+                        setDocUploadFile(e.target.files?.[0] || null)
+                      }
+                      className="text-[11px] max-w-[230px] file:mr-2 file:py-1 file:px-2.5 file:rounded-md file:border-0 file:text-[11px] file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!docUploadFile || uploadingDoc}
+                      className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-40 cursor-pointer"
+                    >
+                      {uploadingDoc ? "Mengunggah..." : "Unggah Bukti File"}
+                    </button>
+                  </form>
+                )}
 
                 {detailSignedDocUrl &&
                   isImageFile(
@@ -3529,32 +3576,36 @@ export default function StockOpnameIndexPage() {
                 {String(detailRow.status || "DRAFT").toUpperCase() ===
                   "DRAFT" && (
                   <>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        const target = detailRow;
-                        setDetailRow(null);
-                        openEditModal(target, e);
-                      }}
-                      className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
-                    >
-                      {String(detailRow.approval_status || "").toUpperCase() ===
-                      "REJECTED"
-                        ? "Revisi Dokumen"
-                        : "Edit Dokumen"}
-                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          const target = detailRow;
+                          setDetailRow(null);
+                          openEditModal(target, e);
+                        }}
+                        className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
+                      >
+                        {String(detailRow.approval_status || "").toUpperCase() ===
+                        "REJECTED"
+                          ? "Revisi Dokumen"
+                          : "Edit Dokumen"}
+                      </button>
+                    )}
 
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        const target = detailRow;
-                        setDetailRow(null);
-                        openCancelModal(target, e);
-                      }}
-                      className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
-                    >
-                      Batalkan
-                    </button>
+                    {canApprove && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          const target = detailRow;
+                          setDetailRow(null);
+                          openCancelModal(target, e);
+                        }}
+                        className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
+                      >
+                        Batalkan
+                      </button>
+                    )}
                   </>
                 )}
 

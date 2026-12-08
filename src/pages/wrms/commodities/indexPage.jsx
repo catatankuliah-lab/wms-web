@@ -1,8 +1,9 @@
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useContext } from "react";
 import { Icon } from "@iconify/react";
 import DashboardLayout from "../../../components/layout/DashboardLayout";
 import api from "../../../services/api";
+import { AuthContext } from "../../../context/AuthContext";
 
 const ENDPOINT = "/commodities";
 
@@ -112,6 +113,11 @@ const EMPTY_FORM = {
 };
 
 export default function CommodityIndexPage() {
+  const { permissions } = useContext(AuthContext);
+  const { canCreate, canEdit, canDelete } =
+    permissions.getModuleAccess("commodities");
+  const hasRowActions = canEdit || canDelete;
+
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -222,6 +228,7 @@ export default function CommodityIndexPage() {
   );
 
   const openAddModal = () => {
+    if (!canCreate) return;
     setEditingId(null);
     setForm({
       ...EMPTY_FORM,
@@ -233,6 +240,7 @@ export default function CommodityIndexPage() {
 
   const openEditModal = (row, e) => {
     e?.stopPropagation();
+    if (!canEdit) return;
     setEditingId(row.id);
     const existingSpecs = parseSpecsToRows(row.quality_specs);
     setForm({
@@ -278,6 +286,7 @@ export default function CommodityIndexPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (editingId ? !canEdit : !canCreate) return;
     setSubmitting(true);
     setFeedback({ type: "", message: "" });
 
@@ -329,11 +338,12 @@ export default function CommodityIndexPage() {
 
   const openDeleteConfirm = (row, e) => {
     e?.stopPropagation();
+    if (!canDelete) return;
     setDeleteTarget(row);
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !canDelete) return;
     const label = pickText(deleteTarget, ["name", "code"], "data ini");
 
     setDeleting(true);
@@ -407,7 +417,9 @@ export default function CommodityIndexPage() {
               Komoditas
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              Kelola master komoditas, kategori, satuan dasar, masa simpan, spesifikasi mutu, dan catatan penyimpanan.
+              {canCreate || canEdit
+                ? "Kelola master komoditas, kategori, satuan dasar, masa simpan, spesifikasi mutu, dan catatan penyimpanan."
+                : "Lihat daftar referensi komoditas, kategori, satuan dasar, masa simpan, spesifikasi mutu, dan catatan penyimpanan."}
             </p>
           </div>
 
@@ -427,14 +439,16 @@ export default function CommodityIndexPage() {
               Refresh
             </button>
 
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
-            >
-              <Icon icon="solar:add-circle-linear" width="17" height="17" />
-              Tambah Komoditas
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
+              >
+                <Icon icon="solar:add-circle-linear" width="17" height="17" />
+                Tambah Komoditas
+              </button>
+            )}
           </div>
         </div>
 
@@ -540,7 +554,9 @@ export default function CommodityIndexPage() {
             </div>
           ) : rows.length === 0 ? (
             <div className="py-14 text-center text-sm text-slate-400">
-              Belum ada data Komoditas. Klik &ldquo;Tambah Komoditas&rdquo; untuk membuat data baru.
+              {canCreate
+                ? 'Belum ada data Komoditas. Klik "Tambah Komoditas" untuk membuat data baru.'
+                : "Belum ada data Komoditas."}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -555,7 +571,7 @@ export default function CommodityIndexPage() {
                     <th className="py-3 px-4">Masa Simpan</th>
                     <th className="py-3 px-4">Spesifikasi Mutu</th>
                     <th className="py-3 px-4">Catatan Penyimpanan</th>
-                    <th className="py-3 px-4 text-right">Aksi</th>
+                    {hasRowActions && <th className="py-3 px-4 text-right">Aksi</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -604,28 +620,34 @@ export default function CommodityIndexPage() {
                         <td className="py-3.5 px-4 text-xs text-slate-500 max-w-xs truncate">
                           {storageNotes}
                         </td>
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
-                          <button
-                            type="button"
-                            onClick={(e) => openEditModal(row, e)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
-                          >
-                            <Icon icon="solar:pen-linear" width="14" height="14" />
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => openDeleteConfirm(row, e)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
-                          >
-                            <Icon
-                              icon="solar:trash-bin-trash-linear"
-                              width="14"
-                              height="14"
-                            />
-                            Hapus
-                          </button>
-                        </td>
+                        {hasRowActions && (
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={(e) => openEditModal(row, e)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
+                              >
+                                <Icon icon="solar:pen-linear" width="14" height="14" />
+                                Edit
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={(e) => openDeleteConfirm(row, e)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
+                              >
+                                <Icon
+                                  icon="solar:trash-bin-trash-linear"
+                                  width="14"
+                                  height="14"
+                                />
+                                Hapus
+                              </button>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -693,7 +715,7 @@ export default function CommodityIndexPage() {
         </div>
 
         {/* Modal Form Tambah / Edit */}
-        {formOpen && (
+        {(canCreate || canEdit) && formOpen && (
           <div
             onClick={() => !submitting && setFormOpen(false)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -904,7 +926,7 @@ export default function CommodityIndexPage() {
         )}
 
         {/* Modal Konfirmasi Hapus Custom */}
-        {deleteTarget && (
+        {canDelete && deleteTarget && (
           <div
             onClick={() => !deleting && setDeleteTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -1036,17 +1058,19 @@ export default function CommodityIndexPage() {
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    const target = detailRow;
-                    setDetailRow(null);
-                    openEditModal(target, e);
-                  }}
-                  className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
-                >
-                  Edit
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      const target = detailRow;
+                      setDetailRow(null);
+                      openEditModal(target, e);
+                    }}
+                    className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
+                  >
+                    Edit
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setDetailRow(null)}

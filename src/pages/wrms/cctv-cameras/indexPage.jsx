@@ -1,8 +1,16 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  useContext
+} from "react";
 import { Icon } from "@iconify/react";
 import DashboardLayout from "../../../components/layout/DashboardLayout";
 import CameraStreamPlayer from "../../../components/cctv/CameraStreamPlayer";
 import api from "../../../services/api";
+import { AuthContext } from "../../../context/AuthContext";
 
 const ENDPOINT = "/cctv-cameras";
 const DEMO_HLS_URL = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
@@ -296,6 +304,12 @@ const EMPTY_FORM = {
 };
 
 export default function CctvCameraIndexPage() {
+  const { permissions } = useContext(AuthContext);
+  const { canCreate, canEdit, canDelete } =
+    permissions.getModuleAccess("cctv_cameras");
+  const hasRowActions = canEdit || canDelete;
+  const isUnitScoped = Boolean(permissions?.scopedUnitId);
+
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -471,6 +485,7 @@ export default function CctvCameraIndexPage() {
   }, [rows]);
 
   const openAddModal = () => {
+    if (!canCreate) return;
     setEditingId(null);
     setForm({
       ...EMPTY_FORM,
@@ -485,6 +500,7 @@ export default function CctvCameraIndexPage() {
 
   const openEditModal = (row, e) => {
     e?.stopPropagation();
+    if (!canEdit) return;
     setEditingId(row.id);
 
     setForm({
@@ -524,6 +540,7 @@ export default function CctvCameraIndexPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (editingId ? !canEdit : !canCreate) return;
     setFeedback({ type: "", message: "" });
 
     if (!form.complex_id) {
@@ -588,11 +605,12 @@ export default function CctvCameraIndexPage() {
 
   const openDeleteConfirm = (row, e) => {
     e?.stopPropagation();
+    if (!canDelete) return;
     setDeleteTarget(row);
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !canDelete) return;
     const label = pickText(deleteTarget, ["name", "code"], "data ini");
 
     setDeleting(true);
@@ -682,7 +700,9 @@ export default function CctvCameraIndexPage() {
               Kamera CCTV
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              Kelola titik pemasangan kamera CCTV, area pantauan, channel NVR, protokol stream, dan koordinat lokasi.
+              {canCreate || canEdit
+                ? "Kelola titik pemasangan kamera CCTV, area pantauan, channel NVR, protokol stream, dan koordinat lokasi."
+                : "Pantau titik pemasangan kamera CCTV dan putar live stream maupun snapshot area gudang."}
             </p>
           </div>
 
@@ -729,14 +749,16 @@ export default function CctvCameraIndexPage() {
               Refresh
             </button>
 
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
-            >
-              <Icon icon="solar:add-circle-linear" width="17" height="17" />
-              Tambah Kamera
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
+              >
+                <Icon icon="solar:add-circle-linear" width="17" height="17" />
+                Tambah Kamera
+              </button>
+            )}
           </div>
         </div>
 
@@ -821,43 +843,47 @@ export default function CctvCameraIndexPage() {
                 />
               </div>
 
-              <div className="w-48">
-                <AsyncSearchableSelect
-                  placeholder="Filter Kompleks..."
-                  searchPlaceholder="Cari kompleks..."
-                  emptyText="Kompleks tidak ditemukan."
-                  value={complexFilterId}
-                  selectedLabel={complexFilterName}
-                  fetchOptions={fetchComplexes}
-                  onSelectOption={(opt) => {
-                    setComplexFilterId(opt ? String(opt.id) : "");
-                    setComplexFilterName(opt ? opt.name || opt.code || "" : "");
-                    setUnitFilterId("");
-                    setUnitFilterName("");
-                    setPage(1);
-                  }}
-                  getOptionLabel={(opt) => opt.name}
-                  getOptionSubLabel={(opt) => opt.code}
-                />
-              </div>
+              {!isUnitScoped && (
+                <>
+                  <div className="w-48">
+                    <AsyncSearchableSelect
+                      placeholder="Filter Kompleks..."
+                      searchPlaceholder="Cari kompleks..."
+                      emptyText="Kompleks tidak ditemukan."
+                      value={complexFilterId}
+                      selectedLabel={complexFilterName}
+                      fetchOptions={fetchComplexes}
+                      onSelectOption={(opt) => {
+                        setComplexFilterId(opt ? String(opt.id) : "");
+                        setComplexFilterName(opt ? opt.name || opt.code || "" : "");
+                        setUnitFilterId("");
+                        setUnitFilterName("");
+                        setPage(1);
+                      }}
+                      getOptionLabel={(opt) => opt.name}
+                      getOptionSubLabel={(opt) => opt.code}
+                    />
+                  </div>
 
-              <div className="w-48">
-                <AsyncSearchableSelect
-                  placeholder="Filter Unit Gudang..."
-                  searchPlaceholder="Cari unit..."
-                  emptyText="Unit tidak ditemukan."
-                  value={unitFilterId}
-                  selectedLabel={unitFilterName}
-                  fetchOptions={fetchUnitsForFilter}
-                  onSelectOption={(opt) => {
-                    setUnitFilterId(opt ? String(opt.id) : "");
-                    setUnitFilterName(opt ? opt.name || opt.code || "" : "");
-                    setPage(1);
-                  }}
-                  getOptionLabel={(opt) => opt.name}
-                  getOptionSubLabel={(opt) => opt.code}
-                />
-              </div>
+                  <div className="w-48">
+                    <AsyncSearchableSelect
+                      placeholder="Filter Unit Gudang..."
+                      searchPlaceholder="Cari unit..."
+                      emptyText="Unit tidak ditemukan."
+                      value={unitFilterId}
+                      selectedLabel={unitFilterName}
+                      fetchOptions={fetchUnitsForFilter}
+                      onSelectOption={(opt) => {
+                        setUnitFilterId(opt ? String(opt.id) : "");
+                        setUnitFilterName(opt ? opt.name || opt.code || "" : "");
+                        setPage(1);
+                      }}
+                      getOptionLabel={(opt) => opt.name}
+                      getOptionSubLabel={(opt) => opt.code}
+                    />
+                  </div>
+                </>
+              )}
 
               <label className="inline-flex items-center gap-1.5 text-xs text-slate-500">
                 <span>Tampil:</span>
@@ -903,7 +929,9 @@ export default function CctvCameraIndexPage() {
             </div>
           ) : rows.length === 0 ? (
             <div className="py-14 text-center text-sm text-slate-400">
-              Belum ada data Kamera CCTV. Klik &ldquo;Tambah Kamera&rdquo; untuk membuat titik kamera baru.
+              {canCreate
+                ? 'Belum ada data Kamera CCTV. Klik "Tambah Kamera" untuk membuat titik kamera baru.'
+                : "Belum ada data Kamera CCTV."}
             </div>
           ) : displayMode === "GRID" ? (
             <div className="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -977,27 +1005,42 @@ export default function CctvCameraIndexPage() {
                       <span className="text-slate-400">
                         {formatDateTime(row.last_seen_at)}
                       </span>
-                      <div className="space-x-1">
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={(e) => openEditModal(row, e)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openDetailModal(row);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 cursor-pointer font-medium"
                         >
-                          <Icon icon="solar:pen-linear" width="13" height="13" />
-                          Edit
+                          <Icon icon="solar:play-circle-linear" width="13" height="13" />
+                          Live
                         </button>
-                        <button
-                          type="button"
-                          onClick={(e) => openDeleteConfirm(row, e)}
-                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
-                        >
-                          <Icon
-                            icon="solar:trash-bin-trash-linear"
-                            width="13"
-                            height="13"
-                          />
-                          Hapus
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={(e) => openEditModal(row, e)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
+                          >
+                            <Icon icon="solar:pen-linear" width="13" height="13" />
+                            Edit
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={(e) => openDeleteConfirm(row, e)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
+                          >
+                            <Icon
+                              icon="solar:trash-bin-trash-linear"
+                              width="13"
+                              height="13"
+                            />
+                            Hapus
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1091,24 +1134,39 @@ export default function CctvCameraIndexPage() {
                         <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
                           <button
                             type="button"
-                            onClick={(e) => openEditModal(row, e)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openDetailModal(row);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300 cursor-pointer"
                           >
-                            <Icon icon="solar:pen-linear" width="14" height="14" />
-                            Edit
+                            <Icon icon="solar:play-circle-linear" width="14" height="14" />
+                            Live Stream
                           </button>
-                          <button
-                            type="button"
-                            onClick={(e) => openDeleteConfirm(row, e)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
-                          >
-                            <Icon
-                              icon="solar:trash-bin-trash-linear"
-                              width="14"
-                              height="14"
-                            />
-                            Hapus
-                          </button>
+                          {hasRowActions && canEdit && (
+                            <button
+                              type="button"
+                              onClick={(e) => openEditModal(row, e)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
+                            >
+                              <Icon icon="solar:pen-linear" width="14" height="14" />
+                              Edit
+                            </button>
+                          )}
+                          {hasRowActions && canDelete && (
+                            <button
+                              type="button"
+                              onClick={(e) => openDeleteConfirm(row, e)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
+                            >
+                              <Icon
+                                icon="solar:trash-bin-trash-linear"
+                                width="14"
+                                height="14"
+                              />
+                              Hapus
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -1177,7 +1235,7 @@ export default function CctvCameraIndexPage() {
         </div>
 
         {/* Modal Form Tambah / Edit */}
-        {formOpen && (
+        {(canCreate || canEdit) && formOpen && (
           <div
             onClick={() => !submitting && setFormOpen(false)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -1491,7 +1549,7 @@ export default function CctvCameraIndexPage() {
         )}
 
         {/* Modal Konfirmasi Hapus Custom */}
-        {deleteTarget && (
+        {canDelete && deleteTarget && (
           <div
             onClick={() => !deleting && setDeleteTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -1599,18 +1657,20 @@ export default function CctvCameraIndexPage() {
                       : ""}
                   </span>
                   <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTestOverrideUrl((prev) =>
-                          prev ? "" : DEMO_HLS_URL
-                        );
-                        setReloadKey((k) => k + 1);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-semibold cursor-pointer"
-                    >
-                      {testOverrideUrl ? "Pakai URL Asli" : "Tes HLS Demo"}
-                    </button>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTestOverrideUrl((prev) =>
+                            prev ? "" : DEMO_HLS_URL
+                          );
+                          setReloadKey((k) => k + 1);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-semibold cursor-pointer"
+                      >
+                        {testOverrideUrl ? "Pakai URL Asli" : "Tes HLS Demo"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setReloadKey((k) => k + 1)}
@@ -1708,17 +1768,19 @@ export default function CctvCameraIndexPage() {
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    const target = detailRow;
-                    setDetailRow(null);
-                    openEditModal(target, e);
-                  }}
-                  className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
-                >
-                  Edit Kamera
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      const target = detailRow;
+                      setDetailRow(null);
+                      openEditModal(target, e);
+                    }}
+                    className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
+                  >
+                    Edit Kamera
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setDetailRow(null)}

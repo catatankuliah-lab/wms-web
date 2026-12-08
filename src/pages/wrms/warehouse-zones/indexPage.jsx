@@ -1,8 +1,16 @@
 /* eslint-disable react-hooks/set-state-in-effect */
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  useContext
+} from "react";
 import { Icon } from "@iconify/react";
 import DashboardLayout from "../../../components/layout/DashboardLayout";
 import api from "../../../services/api";
+import { AuthContext, ROLE_BASE_PATHS } from "../../../context/AuthContext";
 
 const ENDPOINT = "/warehouse-zones";
 
@@ -296,6 +304,13 @@ const EMPTY_FORM = {
 };
 
 export default function WarehouseZoneIndexPage() {
+  const { permissions } = useContext(AuthContext);
+  const { canCreate, canEdit, canDelete } =
+    permissions.getModuleAccess("warehouse_zones");
+  const hasRowActions = canEdit || canDelete;
+  const isUnitScoped = Boolean(permissions?.scopedUnitId);
+  const basePath = ROLE_BASE_PATHS[permissions.role] || "/super-admin";
+
   const initialUnitFilter = useMemo(() => {
     if (typeof window === "undefined") return "";
     const params = new URLSearchParams(window.location.search);
@@ -412,7 +427,7 @@ export default function WarehouseZoneIndexPage() {
     fetchZones();
   }, [fetchZones]);
 
-  // Buka detail zona + muat detail zona & daftar stapel di dalamnya (pakai zone_id sesuai stapel.service.js)
+  // Buka detail zona + muat detail zona & daftar stapel di dalamnya
   const openDetailModal = async (row) => {
     setDetailRow(row);
     setSelectedStapelDetail(null);
@@ -504,10 +519,11 @@ export default function WarehouseZoneIndexPage() {
   }, [rows]);
 
   const openAddModal = () => {
+    if (!canCreate) return;
     setEditingId(null);
     setForm({
       ...EMPTY_FORM,
-      warehouse_unit_id: unitFilterId || "",
+      warehouse_unit_id: unitFilterId || permissions?.scopedUnitId || "",
       warehouse_unit_name: unitFilterName || ""
     });
     setFeedback({ type: "", message: "" });
@@ -516,6 +532,7 @@ export default function WarehouseZoneIndexPage() {
 
   const openEditModal = (row, e) => {
     e?.stopPropagation();
+    if (!canEdit) return;
     setEditingId(row.id);
 
     setForm({
@@ -541,6 +558,7 @@ export default function WarehouseZoneIndexPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (editingId ? !canEdit : !canCreate) return;
     setFeedback({ type: "", message: "" });
 
     if (!form.warehouse_unit_id) {
@@ -597,11 +615,12 @@ export default function WarehouseZoneIndexPage() {
 
   const openDeleteConfirm = (row, e) => {
     e?.stopPropagation();
+    if (!canDelete) return;
     setDeleteTarget(row);
   };
 
   const confirmDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || !canDelete) return;
     const label = pickText(deleteTarget, ["name", "code"], "data ini");
 
     setDeleting(true);
@@ -678,7 +697,9 @@ export default function WarehouseZoneIndexPage() {
               Zona Gudang
             </h1>
             <p className="text-xs md:text-sm text-slate-500 mt-0.5">
-              Kelola zona penyimpanan, karantina QC, fumigasi, dan area muat per unit gudang serta stapel di dalamnya.
+              {canCreate || canEdit
+                ? "Kelola zona penyimpanan, karantina QC, fumigasi, dan area muat per unit gudang serta stapel di dalamnya."
+                : "Lihat daftar zona penyimpanan, karantina QC, fumigasi, dan area muat per unit gudang."}
             </p>
           </div>
 
@@ -698,14 +719,16 @@ export default function WarehouseZoneIndexPage() {
               Refresh
             </button>
 
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
-            >
-              <Icon icon="solar:add-circle-linear" width="17" height="17" />
-              Tambah Zona Gudang
-            </button>
+            {canCreate && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs md:text-sm font-semibold bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs cursor-pointer"
+              >
+                <Icon icon="solar:add-circle-linear" width="17" height="17" />
+                Tambah Zona Gudang
+              </button>
+            )}
           </div>
         </div>
 
@@ -790,23 +813,25 @@ export default function WarehouseZoneIndexPage() {
                 />
               </div>
 
-              <div className="w-52">
-                <AsyncSearchableSelect
-                  placeholder="Filter Unit Gudang..."
-                  searchPlaceholder="Cari unit gudang..."
-                  emptyText="Unit gudang tidak ditemukan."
-                  value={unitFilterId}
-                  selectedLabel={unitFilterName}
-                  fetchOptions={fetchWarehouseUnits}
-                  onSelectOption={(opt) => {
-                    setUnitFilterId(opt ? String(opt.id) : "");
-                    setUnitFilterName(opt ? opt.name || opt.code || "" : "");
-                    setPage(1);
-                  }}
-                  getOptionLabel={(opt) => opt.name}
-                  getOptionSubLabel={(opt) => opt.code}
-                />
-              </div>
+              {!isUnitScoped && (
+                <div className="w-52">
+                  <AsyncSearchableSelect
+                    placeholder="Filter Unit Gudang..."
+                    searchPlaceholder="Cari unit gudang..."
+                    emptyText="Unit gudang tidak ditemukan."
+                    value={unitFilterId}
+                    selectedLabel={unitFilterName}
+                    fetchOptions={fetchWarehouseUnits}
+                    onSelectOption={(opt) => {
+                      setUnitFilterId(opt ? String(opt.id) : "");
+                      setUnitFilterName(opt ? opt.name || opt.code || "" : "");
+                      setPage(1);
+                    }}
+                    getOptionLabel={(opt) => opt.name}
+                    getOptionSubLabel={(opt) => opt.code}
+                  />
+                </div>
+              )}
 
               <label className="inline-flex items-center gap-1.5 text-xs text-slate-500">
                 <span>Tampil:</span>
@@ -852,7 +877,9 @@ export default function WarehouseZoneIndexPage() {
             </div>
           ) : rows.length === 0 ? (
             <div className="py-14 text-center text-sm text-slate-400">
-              Belum ada data Zona Gudang. Klik &ldquo;Tambah Zona Gudang&rdquo; untuk membuat data baru.
+              {canCreate
+                ? 'Belum ada data Zona Gudang. Klik "Tambah Zona Gudang" untuk membuat data baru.'
+                : "Belum ada data Zona Gudang."}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -866,7 +893,7 @@ export default function WarehouseZoneIndexPage() {
                     <th className="py-3 px-4">Fungsi Zona</th>
                     <th className="py-3 px-4">Kapasitas</th>
                     <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4 text-right">Aksi</th>
+                    {hasRowActions && <th className="py-3 px-4 text-right">Aksi</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -920,28 +947,34 @@ export default function WarehouseZoneIndexPage() {
                             {status}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
-                          <button
-                            type="button"
-                            onClick={(e) => openEditModal(row, e)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
-                          >
-                            <Icon icon="solar:pen-linear" width="14" height="14" />
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => openDeleteConfirm(row, e)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
-                          >
-                            <Icon
-                              icon="solar:trash-bin-trash-linear"
-                              width="14"
-                              height="14"
-                            />
-                            Hapus
-                          </button>
-                        </td>
+                        {hasRowActions && (
+                          <td className="py-3.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={(e) => openEditModal(row, e)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-amber-700 hover:bg-amber-100 dark:bg-amber-950/50 dark:text-amber-300 cursor-pointer"
+                              >
+                                <Icon icon="solar:pen-linear" width="14" height="14" />
+                                Edit
+                              </button>
+                            )}
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={(e) => openDeleteConfirm(row, e)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-600 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
+                              >
+                                <Icon
+                                  icon="solar:trash-bin-trash-linear"
+                                  width="14"
+                                  height="14"
+                                />
+                                Hapus
+                              </button>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -1009,7 +1042,7 @@ export default function WarehouseZoneIndexPage() {
         </div>
 
         {/* Modal Form Tambah / Edit */}
-        {formOpen && (
+        {(canCreate || canEdit) && formOpen && (
           <div
             onClick={() => !submitting && setFormOpen(false)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -1180,7 +1213,7 @@ export default function WarehouseZoneIndexPage() {
         )}
 
         {/* Modal Konfirmasi Hapus Custom */}
-        {deleteTarget && (
+        {canDelete && deleteTarget && (
           <div
             onClick={() => !deleting && setDeleteTarget(null)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -1285,7 +1318,7 @@ export default function WarehouseZoneIndexPage() {
                 </button>
               </div>
 
-              {/* Informasi Utama Zona (Layout Blok Vertikal Anti-Tabrakan) */}
+              {/* Informasi Utama Zona */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs border-t border-slate-100 dark:border-slate-800 pt-3.5">
                 <div className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40">
                   <div className="text-[11px] text-slate-400">Unit Gudang Induk</div>
@@ -1377,7 +1410,7 @@ export default function WarehouseZoneIndexPage() {
                   </div>
 
                   <a
-                    href={`/super-admin/stapels?zone_id=${detailRow.id}`}
+                    href={`${basePath}/stapels?zone_id=${detailRow.id}`}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-300"
                   >
                     Kelola Stapel
@@ -1530,18 +1563,20 @@ export default function WarehouseZoneIndexPage() {
 
               {/* Footer Actions */}
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    const target = detailRow;
-                    setDetailRow(null);
-                    setSelectedStapelDetail(null);
-                    openEditModal(target, e);
-                  }}
-                  className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
-                >
-                  Edit Zona
-                </button>
+                {canEdit && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      const target = detailRow;
+                      setDetailRow(null);
+                      setSelectedStapelDetail(null);
+                      openEditModal(target, e);
+                    }}
+                    className="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-50 text-amber-700 hover:bg-amber-100 cursor-pointer"
+                  >
+                    Edit Zona
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1559,4 +1594,4 @@ export default function WarehouseZoneIndexPage() {
       </div>
     </DashboardLayout>
   );
-}
+} 
